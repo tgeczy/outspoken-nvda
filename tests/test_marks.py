@@ -408,6 +408,128 @@ def test_an_item_taken_just_before_a_cancel_is_not_spoken_after_it():
     assert spoken == [b"the new line"]
 
 
+# ---------------------------------------------------------------------------
+# outspoken-nvda#21: an utterance that fails still owes NVDA its indexes.
+#
+# NVDA's speech manager pushes the next utterance when the LAST index of the
+# current one comes back, and nothing else will do: a sequence that failed --
+# the host refusing the text, the engine not opening -- used to report its
+# completion and none of its indexes, and speech then waited for a key press.
+# Each index is owed exactly once, in order, before the completion.
+# ---------------------------------------------------------------------------
+
+def _boom(*a, **k):
+    raise RuntimeError("osp_engine_translate failed: -3")
+
+
+def _indexes(shape):
+    return [v for k, v in shape if k == "index"]
+
+
+def test_a_failed_first_render_still_reports_its_end_index():
+    """The issue's own case: `translate` raises on the only run."""
+    d = _bare()
+    d._engineRef.translate = _boom
+    out = _run(d, [("text", "hi"), ("index", 9)])
+    assert out == [("index", 9), ("done", None)], out
+
+
+def test_a_failure_after_some_speech_reports_every_index_once():
+    """The first part is spoken and its indexes reported; the second part's
+    render fails.  The three indexes arrive once each, in order -- none
+    twice, which a blanket "report them all again" would do."""
+    d = _bare()
+    start = d._engineRef.speak_start
+    calls = []
+
+    def secondFails(prepared):
+        calls.append(prepared)
+        if len(calls) == 2:
+            raise RuntimeError("osp_engine_speak_start failed: -1")
+        return start(prepared)
+    d._engineRef.speak_start = secondFails
+    out = _run(d, [("index", 1), ("text", "first part"), ("index", 2),
+                   ("break", 250), ("text", "second"), ("index", 3)])
+    assert _indexes(out) == [1, 2, 3], out
+    assert out[-1] == ("done", None), out
+    assert out[:3] == [("index", 1), ("audio", _ms(10)), ("index", 2)], out
+
+
+def test_a_failure_while_pulling_reports_the_tail_index():
+    """`_flush` had already taken the run's indexes off the list when the
+    pull raised, so the one that follows the words was lost with it."""
+    d = _bare()
+
+    def pull():
+        raise RuntimeError("the host went away")
+    d._engineRef.pull = pull
+    out = _run(d, [("index", 1), ("text", "words"), ("index", 2)])
+    assert out == [("index", 1), ("index", 2), ("done", None)], out
+
+
+def test_an_engine_that_will_not_open_still_reports_every_index():
+    """No ROM, or a host that refused to start: `_sync` answers None for
+    every utterance until the voice changes, and each one still completes."""
+    d = _bare()
+    d._sync = lambda: None
+    out = _run(d, [("index", 1), ("text", "a"), ("index", 2), ("break", 100),
+                   ("text", "b"), ("index", 3)])
+    assert out == [("index", 1), ("index", 2), ("index", 3),
+                   ("done", None)], out
+
+
+def test_a_failure_choosing_the_voice_does_not_end_the_worker():
+    """`_sync` ran outside the `try`, so an exception in it ended the render
+    thread: every later utterance queued into nothing until the synthesizer
+    was reloaded.  The failed one reports its index; the next one speaks."""
+    d = _bare()
+    eng = d._engineRef
+    state = {"n": 0}
+
+    def sync():
+        state["n"] += 1
+        if state["n"] == 1:
+            raise RuntimeError("osp_engine_select failed")
+        return eng
+    d._sync = sync
+    d._queue.put(([("text", "lost"), ("index", 4)], time.perf_counter()))
+    d._queue.put(([("text", "heard"), ("index", 5)], time.perf_counter()))
+    worker = threading.Thread(target=d._render)
+    worker.start()
+    time.sleep(0.4)
+    alive = worker.is_alive()
+    d._queue.put(None)
+    worker.join(timeout=2.0)
+    out = _shape(_drain(d._audioQueue))
+    assert alive, "the render loop died of one utterance"
+    assert out == [("index", 4), ("audio", _ms(5)), ("index", 5),
+                   ("done", None)], out
+
+
+def test_a_cancelled_sequence_reports_no_index_it_never_reached():
+    """What the failure path must not turn into: after a cancel, the indexes
+    of the part that was never reached are not NVDA's to hear about -- it
+    has moved on, and a stale index is at best a debug line.  Only the one
+    already collected goes out, as before."""
+    d = _bare()
+    eng = d._engineRef
+    pull = eng.pull
+
+    def cancelledMidRender():
+        d._cancels += 1
+        return pull()
+    eng.pull = cancelledMidRender
+    d._queue.put(([("text", "first part "), ("index", 7), ("break", 250),
+                   ("text", "second part"), ("index", 8)],
+                  time.perf_counter()))
+    worker = threading.Thread(target=d._render)
+    worker.start()
+    time.sleep(0.3)
+    d._queue.put(None)
+    worker.join(timeout=2.0)
+    assert _indexes(_shape(_drain(d._audioQueue))) == [7]
+
+
 def test_terminate_takes_the_driver_off_the_configuration_save():
     """NVDA registers every driver's saveSettings for the configuration save
     and takes it away in Driver.terminate(), which this driver never called:

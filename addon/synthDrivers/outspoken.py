@@ -1023,75 +1023,117 @@ class SynthDriver(SynthDriver):
             #: by now: a cancel can land between those two (`WorkQueue`).
             gen0 = self._queue.taken
             pending = True                   # a completion notice is owed
-            eng = self._sync()
-            if eng is None:
-                continue
+            #: **Every index this sequence owes NVDA, and each one it has
+            #: been told about.**  NVDA's speech manager pushes the next
+            #: utterance when the LAST index of this one comes back, and
+            #: nothing else will do: a sequence that failed -- the host
+            #: refusing the text, an engine that will not open -- used to
+            #: send its completion and none of its indexes, and speech then
+            #: waited for a key press (outspoken-nvda#21).  Every report
+            #: goes through `_putIndex`, which notes it in `told`, so what
+            #: a failure still owes is exactly the rest: none lost, none
+            #: twice.
+            owed = [value for kind, value in items if kind == "index"]
+            told = self._told = []
+            #: Indexes seen since the last flush, each with how many
+            #: strings of the run preceded it, so `_flush` can put it on
+            #: the audio queue on the right side of the run's audio.
+            #: **An index must not force a split**: NVDA puts one at the
+            #: *start* of every line during say-all, having already
+            #: decided through `speakWithoutPauses` that those lines
+            #: belong together, so splitting there undoes that decision
+            #: and puts a full stop mid-sentence.
+            indexes = []
             try:
-                #: What NVDA has asked us to add to the user's pitch, volume
-                #: and rate for the text that follows. 0 means the user's own
-                #: setting. Pitch is the one NVDA core sends -- it is how a
-                #: capital letter is marked -- but all three arrive the same
-                #: way and cost the same to honour.
-                adj = vadj = radj = 0
-                #: Text collected since the last flush. **A speech sequence is
-                #: not a list of utterances**: NVDA hands over the pieces of a
-                #: line -- text, a link, more text -- as separate strings, and
-                #: rendering each alone gave every fragment the falling
-                #: intonation and final lengthening of a finished sentence.
-                #: Measured on the sibling add-ons, splitting one line cost
-                #: 163 ms across two joins, and none of it is silence to trim.
-                run = []
-                #: Indexes seen since the last flush, each with how many
-                #: strings of the run preceded it, so `_flush` can put it on
-                #: the audio queue on the right side of the run's audio.
-                #: **An index must not force a split**: NVDA puts one at the
-                #: *start* of every line during say-all, having already
-                #: decided through `speakWithoutPauses` that those lines
-                #: belong together, so splitting there undoes that decision
-                #: and puts a full stop mid-sentence.
-                indexes = []
-                #: Spelling: while on, each string is its own utterance.
-                spelling = False
-                for kind, value in items:
-                    if self._stopped or self._cancels != gen0:
-                        break
-                    if kind == "text":
-                        run.append(value)
-                        if spelling:
-                            self._flush(eng, run, adj, vadj, radj, indexes,
-                                        queuedAt, gen0)
-                        continue
-                    if kind == "index":
-                        indexes.append((value, len(run)))
-                        continue
-                    self._flush(eng, run, adj, vadj, radj, indexes, queuedAt,
-                                gen0)
-                    if self._cancels != gen0:
-                        break                   # the cancel landed in there
-                    if kind == "break":
-                        self._audioOut = True
-                        self._audioQueue.put(("audio", _silence16(value),
-                                              gen0))
-                    elif kind == "pitch":
-                        adj = value
-                    elif kind == "volume":
-                        vadj = value
-                    elif kind == "rate":
-                        radj = value
-                    elif kind == "spell":
-                        spelling = value
-                else:
-                    self._flush(eng, run, adj, vadj, radj, indexes, queuedAt,
-                                gen0)
-                # Whatever is left -- indexes after the last words, or the
-                # indexes of an abandoned sequence -- NVDA is told about.
-                # It sent them, and it is told about every one, cancelled
-                # or not; a stale one costs it a debug line.
-                for index, _at in indexes:
-                    self._audioQueue.put(("index", index))
-                del indexes[:]
+                # Inside the `try` with the rest: an exception here used to
+                # end this thread, and with it all speech until the
+                # synthesizer was reloaded.
+                eng = self._sync()
+                if eng is not None:
+                    self._speakItems(eng, items, indexes, queuedAt, gen0)
             except Exception:
                 log.error("outSPOKEN: speech failed", exc_info=True)
+            if self._stopped or self._cancels != gen0:
+                # Abandoned.  NVDA has moved on and is owed nothing; the
+                # indexes already collected go out as they always have, and
+                # a stale one costs it a debug line.  The ones never reached
+                # are not reported: more stale indexes help nobody.
+                rest = [index for index, _at in indexes]
+            else:
+                # Whatever is left -- indexes after the last words, or all
+                # that a failed sequence never got to -- NVDA is told about,
+                # in order, ahead of the completion.
+                rest = list(owed)
+                for index in told:
+                    if index in rest:
+                        rest.remove(index)
+            del indexes[:]
+            for index in rest:
+                self._putIndex(index)
+
+    def _putIndex(self, index):
+        """Queue an index for the feeder, and note that NVDA will hear it.
+
+        The one way an index reaches the audio queue, so `_render` knows
+        what a failed sequence still owes (outspoken-nvda#21)."""
+        told = getattr(self, "_told", None)
+        if told is not None:
+            told.append(index)
+        self._audioQueue.put(("index", index))
+
+    def _speakItems(self, eng, items, indexes, queuedAt, gen0):
+        """Render one speech sequence.  Worker thread; may raise, and
+        `_render` then reports the indexes this did not get to.
+
+        `indexes` is the caller's: the ones seen since the last flush, each
+        with how many strings of the run preceded it."""
+        #: What NVDA has asked us to add to the user's pitch, volume
+        #: and rate for the text that follows. 0 means the user's own
+        #: setting. Pitch is the one NVDA core sends -- it is how a
+        #: capital letter is marked -- but all three arrive the same
+        #: way and cost the same to honour.
+        adj = vadj = radj = 0
+        #: Text collected since the last flush. **A speech sequence is
+        #: not a list of utterances**: NVDA hands over the pieces of a
+        #: line -- text, a link, more text -- as separate strings, and
+        #: rendering each alone gave every fragment the falling
+        #: intonation and final lengthening of a finished sentence.
+        #: Measured on the sibling add-ons, splitting one line cost
+        #: 163 ms across two joins, and none of it is silence to trim.
+        run = []
+        #: Spelling: while on, each string is its own utterance.
+        spelling = False
+        for kind, value in items:
+            if self._stopped or self._cancels != gen0:
+                break
+            if kind == "text":
+                run.append(value)
+                if spelling:
+                    self._flush(eng, run, adj, vadj, radj, indexes,
+                                queuedAt, gen0)
+                continue
+            if kind == "index":
+                indexes.append((value, len(run)))
+                continue
+            self._flush(eng, run, adj, vadj, radj, indexes, queuedAt,
+                        gen0)
+            if self._cancels != gen0:
+                break                   # the cancel landed in there
+            if kind == "break":
+                self._audioOut = True
+                self._audioQueue.put(("audio", _silence16(value),
+                                      gen0))
+            elif kind == "pitch":
+                adj = value
+            elif kind == "volume":
+                vadj = value
+            elif kind == "rate":
+                radj = value
+            elif kind == "spell":
+                spelling = value
+        else:
+            self._flush(eng, run, adj, vadj, radj, indexes, queuedAt,
+                        gen0)
 
     def _flush(self, eng, run, adj, vadj, radj, indexes, queuedAt, gen0):
         """Render everything collected so far as ONE utterance. -> spoke?
@@ -1124,11 +1166,11 @@ class SynthDriver(SynthDriver):
         tail = [index for index, at in indexes if at >= n]
         for index, at in indexes:
             if at < n:
-                self._audioQueue.put(("index", index))
+                self._putIndex(index)
         del indexes[:]
         if not text.strip():
             for index in tail:
-                self._audioQueue.put(("index", index))
+                self._putIndex(index)
             return False
         # Pitch is re-applied per flush because NVDA's capital-letter offset
         # changes *within* a sequence, and the engines take it as a setting
@@ -1153,7 +1195,7 @@ class SynthDriver(SynthDriver):
         # still told about.
         if self._stopped or self._cancels != gen0:
             for index in tail:
-                self._audioQueue.put(("index", index))
+                self._putIndex(index)
             return False
 
         # **Stream.** Each piece goes out as the engine renders it -- the
@@ -1189,7 +1231,7 @@ class SynthDriver(SynthDriver):
                 self._audioQueue.put(("audio", eng.widen(piece), gen))
                 fed += len(piece)
         for index in tail:
-            self._audioQueue.put(("index", index))
+            self._putIndex(index)
         t2 = time.perf_counter()
         if not fed:
             self._nEmpty += 1
