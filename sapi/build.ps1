@@ -31,6 +31,15 @@ New-Item -ItemType Directory -Force $settingsDir | Out-Null
 if ($LASTEXITCODE) { throw "settings test build failed ($LASTEXITCODE)" }
 & "$settingsDir\settings_test.exe"
 if ($LASTEXITCODE) { throw "the SAPI settings reader misbehaves" }
+# The command line the DLL starts its host with, read back by Windows and by
+# a real child process: a data folder at a drive root, or ending in a
+# backslash, must arrive as itself with the settings after it (cmdline.h).
+$cmdlineDir = Join-Path $stage "cmdline_test"
+New-Item -ItemType Directory -Force $cmdlineDir | Out-Null
+& $testCl /nologo /EHsc /O2 /MT /DUNICODE /D_UNICODE "/I$PSScriptRoot" "/I$($msvc.FullName)\include" "/I$($sdk.FullName)\um" "/I$($sdk.FullName)\shared" "/I$($sdk.FullName)\ucrt" (Join-Path $PSScriptRoot "cmdline_test.cpp") "/Fe$cmdlineDir\cmdline_test.exe" "/Fo$cmdlineDir\" /link "/LIBPATH:$($msvc.FullName)\lib\x64" "/LIBPATH:$($sdk.Parent.Parent.FullName)\Lib\$($sdk.Name)\um\x64" "/LIBPATH:$($sdk.Parent.Parent.FullName)\Lib\$($sdk.Name)\ucrt\x64" shell32.lib
+if ($LASTEXITCODE) { throw "command line test build failed ($LASTEXITCODE)" }
+& "$cmdlineDir\cmdline_test.exe"
+if ($LASTEXITCODE) { throw "the SAPI engine garbles its host's command line" }
 # The console-free way into the settings dialog: a GUI-subsystem launcher,
 # so no console ever flashes and steals focus.  settings.cmd stays for
 # anyone at a command line.

@@ -39,6 +39,20 @@ function Get-SettingsFilePath([string]$override, [string]$base) {
     if ($base) { return (Join-Path $base 'outSPOKEN SAPI\settings.toml') }
     return $null
 }
+# A folder as `&` can hand it to a program (outspoken-nvda#13).  PowerShell
+# puts an argument with a space in it between quotes and leaves a backslash
+# in front of the closing quote alone, and on a Windows command line that
+# backslash escapes the quote: `& host --list 'C:\Data Folder\'` reaches
+# the host as one argument, `C:\Data Folder" ...`, joined to whatever
+# followed.  A trailing separator means nothing except on a drive root, and
+# a drive root has no space to be quoted for -- so it goes, and `E:\` stays.
+function Get-NativeFolderArgument([string]$path) {
+    if ($path -match '^[A-Za-z]:[\\/]+$') { return $path.Substring(0, 2) + '\' }
+    $trimmed = $path.TrimEnd([char[]]'\/')
+    if ($trimmed) { return $trimmed }
+    $path
+}
+
 $commonBase = $env:ProgramData
 if (-not $commonBase) { $commonBase = $env:ALLUSERSPROFILE }
 $userSettingsFile = Get-SettingsFilePath $env:OUTSPOKEN_SAPI_SETTINGS_USER $env:APPDATA

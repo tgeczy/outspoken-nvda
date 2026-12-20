@@ -47,6 +47,11 @@ $source = Get-Content -Raw -Encoding UTF8 '__REGISTER__'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
+# The dispatch's own guard on a named data folder, the real one: an installer
+# run names none, and must pass it.
+foreach ($fn in $ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] },$false)) {
+    if ($fn.Name -eq 'Test-DataRootArgument') { . ([scriptblock]::Create($fn.Extent.Text)) }
+}
 $dispatch = @($ast.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.IfStatementAst] -and
     $_.Clauses[0].Item1.Extent.Text -match '\$Register\b'

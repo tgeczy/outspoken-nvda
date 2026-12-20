@@ -95,7 +95,7 @@ function Remove-Tokens {
 function Add-Tokens([string]$root) {
     $host_exe = Join-Path $stage 'osp_host.exe'
     if (-not (Test-Path $host_exe)) { $host_exe = Join-Path $stage 'osp_host_x86.exe' }
-    $listing = & $host_exe --list $root 2>$null
+    $listing = & $host_exe --list (Get-NativeFolderArgument $root) 2>$null
     Remove-Tokens
     foreach ($tokenRoot in $tokenRoots) {
         foreach ($line in @($listing)) {
@@ -123,6 +123,17 @@ function Add-Tokens([string]$root) {
             Set-ItemProperty -Path $attrPath -Name 'Gender' -Value 'Neutral'
         }
     }
+}
+
+# **A folder that was named and is not one is refused, before anything is
+# touched** (outspoken-nvda#13).  Registering replaces every token with the
+# voices the host lists from the folder, so a folder that is not there --
+# `E:" -MirrorSettings Inflection=30`, which is what a drive root used to
+# arrive as -- removed every voice, registered none, and exited 0.  Only a
+# folder somebody named: an installer run names none, and the one this
+# script then resolves need not exist yet.
+function Test-DataRootArgument([string]$root) {
+    (-not $root) -or (Test-Path -LiteralPath $root -PathType Container)
 }
 
 #: On a 64-bit OS the 32-bit regsvr32 lives in SysWOW64 and the 64-bit one
@@ -184,7 +195,7 @@ if ($Move) {
     # registry did not follow", which needs different words said to the
     # person than "nothing changed", so it has its own exit code.
     $newRoot = Split-Path -Parent $sharedRoot
-    & powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path -Register -DataRoot $newRoot
+    & powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path -Register -DataRoot (Get-NativeFolderArgument $newRoot)
     if ($LASTEXITCODE) { exit 5 }
     $leftovers = @(Get-ChildItem -Path $MoveFrom -Force -ErrorAction SilentlyContinue)
     if (-not $leftovers.Length) {
@@ -194,6 +205,13 @@ if ($Move) {
 }
 
 if ($Register -or $RegisterServer) {
+    # First, before regsvr32 and before any token: see Test-DataRootArgument.
+    # Inside the dispatch and not beside it, so there is still exactly one
+    # statement that decides what a registration does.
+    if ($Register -and -not (Test-DataRootArgument $DataRoot)) {
+        [Console]::Error.WriteLine('outSPOKEN SAPI: the data folder [{0}] is not a folder; nothing was changed.' -f $DataRoot)
+        exit 3
+    }
     & $reg32 /s (Join-Path $stage 'x86\outspoken_sapi.dll')
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     if ($wow) {

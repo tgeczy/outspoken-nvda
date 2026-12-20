@@ -198,7 +198,7 @@ function Get-BridgeVoiceIds {
     if (-not (Test-Path $host_exe)) { $host_exe = Join-Path $stage 'osp_host_x86.exe' }
     $ids = @()
     try {
-        foreach ($line in @(& $host_exe --list $script:data 2>$null)) {
+        foreach ($line in @(& $host_exe --list (Get-NativeFolderArgument $script:data) 2>$null)) {
             if ($line -match "`t") { $ids += ($line -split "`t")[0] }
         }
     } catch {}
@@ -226,7 +226,37 @@ function Invoke-Registration([string]$verb) {
     # This person's settings ride along, so the elevated trip seeds the
     # machine's file: the elevated process's own files belong to whoever
     # answered the prompt, which need not be this person.
-    Invoke-Elevated ('-{0} -DataRoot "{1}" -MirrorSettings "{2}"' -f $verb,$script:data,(Get-SettingsArgument))
+    Invoke-Elevated (Format-RegistrationArguments $verb $script:data (Get-SettingsArgument))
+}
+
+# One argument for a Windows command line, quoted by the rules the program
+# at the other end parses it with (outspoken-nvda#13; panthera-speech#35).
+# A backslash is literal except in front of a quote, so `"E:\"` -- the drive
+# root a folder picker returns -- escaped its own closing quote: the
+# elevated script was handed `DataRoot = E:" -MirrorSettings ...` and no
+# settings, found no voices there, removed every token, registered none and
+# exited 0, and this window said the voices were registered.  Backslashes in
+# front of a quote, and at the very end, are doubled; a quote inside is
+# escaped.
+function ConvertTo-Argument([string]$value) {
+    $value = [regex]::Replace($value, '(\\*)"', '$1$1\"')
+    $value = [regex]::Replace($value, '(\\+)$', '$1$1')
+    '"' + $value + '"'
+}
+
+# -> the command line for an elevated run of register.ps1.  `$rest` is what
+# follows `-File <script>`; every value in it went through ConvertTo-Argument.
+function Format-ElevatedArguments([string]$file, [string[]]$rest) {
+    '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ' +
+        (ConvertTo-Argument $file) + ' ' + ($rest -join ' ')
+}
+function Format-RegistrationArguments([string]$verb, [string]$root, [string]$mirror) {
+    @(('-' + $verb), '-DataRoot', (ConvertTo-Argument $root),
+      '-MirrorSettings', (ConvertTo-Argument $mirror))
+}
+function Format-MoveArguments([string]$from, [string]$to, [string]$mirror) {
+    @('-Move', '-MoveFrom', (ConvertTo-Argument $from), '-MoveTo', (ConvertTo-Argument $to),
+      '-MirrorSettings', (ConvertTo-Argument $mirror))
 }
 
 # **A cancelled elevation prompt is not a yes.**  `-Verb RunAs` throws a
@@ -235,8 +265,8 @@ function Invoke-Registration([string]$verb) {
 # "voices were registered" after a prompt nobody accepted.  Backing out is
 # now its own answer, -1, and callers treat it as "do nothing and say
 # nothing", because they did not decline the work, they closed a prompt.
-function Invoke-Elevated([string]$switches) {
-    $arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" {1}' -f $settingsScript,$switches
+function Invoke-Elevated([string[]]$rest) {
+    $arguments = Format-ElevatedArguments $settingsScript $rest
     $process = $null
     try {
         $process = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList $arguments -ErrorAction Stop
@@ -475,7 +505,9 @@ $extract.Add_Click({
     $log = Join-Path $env:TEMP 'outspoken-sapi-extract.log'
     $ok = $false
     try {
-        $proc = Start-Process -FilePath $py -ArgumentList @(('"{0}"' -f $tool),('"{0}"' -f $picker.FileName),'--out',('"{0}"' -f $target)) -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
+        # The tree is the root itself when the ROMs are loose in it, and a
+        # root may be `E:\`: quoted by the rules, not by hand (#13).
+        $proc = Start-Process -FilePath $py -ArgumentList @((ConvertTo-Argument $tool),(ConvertTo-Argument $picker.FileName),'--out',(ConvertTo-Argument $target)) -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $log
         $ok = ($proc -and ($proc.ExitCode -eq 0))
     } catch {}
     $status.Text = ''
@@ -741,7 +773,7 @@ $move.Add_Click({
     $message = "Move the outSPOKEN speech data so every account on this machine can use it?`n`nFrom: {0}`nTo: {1}`n`nOnly outSPOKEN's own folder moves; anything else kept beside it stays where it is. This needs administrator permission." -f $p.from,$p.to
     $answer = [Windows.Forms.MessageBox]::Show($form,$message,'outSPOKEN SAPI','YesNo','Question')
     if ($answer -ne 'Yes') { return }
-    $code = Invoke-Elevated ('-Move -MoveFrom "{0}" -MoveTo "{1}" -MirrorSettings "{2}"' -f $p.from,$p.to,(Get-SettingsArgument))
+    $code = Invoke-Elevated (Format-MoveArguments $p.from $p.to (Get-SettingsArgument))
     if ($code -eq -1) { return }
     if ($code -eq 5) {
         $script:data = $env:ProgramData
@@ -791,7 +823,9 @@ $open.Add_Click({
         $target = $script:data
         New-Item -ItemType Directory -Force $target | Out-Null
     }
-    Start-Process explorer.exe -ArgumentList ('"{0}"' -f $target)
+    # No command line at all: Explorer parses its own, by its own rules, and
+    # a drive root between quotes is not a folder to it either (#13).
+    Invoke-Item -LiteralPath $target
 })
 $register.Add_Click({
     # **Register what, exactly?**  A root with no speech data has no voices

@@ -31,6 +31,7 @@
 #include <sapiddk.h>
 #include <olectl.h>
 #include "settings.h"
+#include "cmdline.h"
 #include <string>
 #include <vector>
 #include <cstdlib>
@@ -267,8 +268,9 @@ static bool host_ensure(const std::wstring &dataRoot, DWORD inflection, const st
     std::wstring host=base+L"\\osp_host.exe";
     if(GetFileAttributesW(host.c_str())==INVALID_FILE_ATTRIBUTES)
         host=base+L"\\osp_host_x86.exe";
-    wchar_t infl[16]; swprintf_s(infl,L"%u",(unsigned)inflection);
-    std::wstring cmd=L"\""+host+L"\" --serve \""+dataRoot+L"\" --inflection "+infl+L" --numbers "+numbers;
+    /* Quoted by the rules, not by hand: a data folder at a drive root used
+     * to swallow its closing quote and the settings after it (cmdline.h). */
+    std::wstring cmd=outspoken_sapi::host_command_line(host,dataRoot,inflection,numbers);
     if(host_alive()&&cmd==g_hostCmd)return true;
     host_drop();
     /* A megabyte of buffer each way against the four-kilobyte default: a
