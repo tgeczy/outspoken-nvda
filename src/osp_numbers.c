@@ -411,6 +411,38 @@ static unsigned long long num_value(const unsigned char *s, size_t n)
     return v;
 }
 
+/* 1 for a whole part written with a leading zero: "007", "02134", "047291".
+ * Commas are not digits here, as they are not anywhere else in this file.
+ *
+ * **A number written with leading zeros is a code, not an amount**, and is
+ * said digit by digit with its zeros.  As a value they were gone before the
+ * engine saw them: a six-digit one-time code was read as a five-digit amount
+ * (outspoken-nvda#10; Tomi's rule for the same class in ssi263-speech#65).
+ * "0" alone is not one.  numwords.py's `len(whole) > 1 and whole[0] == "0"`
+ * is the same rule. */
+static int num_is_code(const unsigned char *s, size_t n)
+{
+    size_t i, count = 0; int zero = 0;
+    for (i = 0; i < n; i++) {
+        if (s[i] == ',') continue;
+        if (!count) zero = s[i] == '0';
+        count++;
+    }
+    return count > 1 && zero;
+}
+
+/* Digit by digit, commas dropped, every digit kept. */
+static void num_spell(NumBuf *b, const unsigned char *s, size_t n, int es)
+{
+    size_t i; int first = 1;
+    for (i = 0; i < n; i++) {
+        if (s[i] == ',') continue;
+        if (!first) nb_putc(b, ' ');
+        first = 0;
+        nb_puts(b, es ? NUM_ONES_ES[s[i] - '0'] : NUM_ONES_EN[s[i] - '0']);
+    }
+}
+
 static void num_substitute(NumBuf *b, const unsigned char *t, const NumMatch *m,
                            int spell_out, int es)
 {
@@ -429,17 +461,12 @@ static void num_substitute(NumBuf *b, const unsigned char *t, const NumMatch *m,
     }
     if (m->neg) { nb_puts(b, es ? NUM_MINUS_ES : NUM_MINUS_EN); nb_putc(b, ' '); }
     if (spell_out) {
-        /* Digit by digit, commas dropped, every digit kept: a user who asked
-         * for digits gets all of them, however many. */
-        size_t i; int first = 1;
-        for (i = m->whole_s; i < m->whole_e; i++) {
-            if (t[i] == ',') continue;
-            if (!first) nb_putc(b, ' ');
-            first = 0;
-            nb_puts(b, es ? NUM_ONES_ES[t[i] - '0'] : NUM_ONES_EN[t[i] - '0']);
-        }
+        /* A user who asked for digits gets all of them, however many. */
+        num_spell(b, t + m->whole_s, wn, es);
     } else if (num_too_big(t + m->whole_s, wn)) {
         nb_puts(b, large);
+    } else if (num_is_code(t + m->whole_s, wn)) {
+        num_spell(b, t + m->whole_s, wn, es);
     } else if (es) {
         num_cardinal_es(b, num_value(t + m->whole_s, wn));
     } else {

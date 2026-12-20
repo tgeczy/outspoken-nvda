@@ -70,6 +70,48 @@ def test_normalise(text, want):
     assert numwords.normalise(text) == want
 
 
+#: outspoken-nvda#10: a number written with leading zeros is a code, not an
+#: amount.  It was converted as an integer, so a six-digit one-time code was
+#: read as a five-digit amount and "007" as "seven".  Tomi's rule, from the
+#: same class in ssi263-speech#65: said digit by digit, the zeros with it.
+#: tests/test_numbers_c.py holds the host to the same strings.
+LEADING_ZEROS = [
+    ("code 047291", "code zero four seven two nine one"),
+    ("007", "zero zero seven"),
+    ("zip 02134", "zip zero two one three four"),
+    ("at 09:05", "at zero nine:zero five"),
+    ("00.5", "zero zero point five"),
+    ("-007", "minus zero zero seven"),
+    ("007,123", "zero zero seven one two three"),
+    ("00", "zero zero"),
+]
+#: ...and what that rule must leave alone.
+NOT_LEADING_ZEROS = [
+    ("0", "zero"),
+    ("0.5", "zero point five"),
+    ("1.05", "one point zero five"),
+    ("10", "ten"),
+    ("100", "one hundred"),
+    ("1,005", "one thousand five"),
+    ("the 05th", "the fifth"),
+]
+LEADING_ZEROS_ES = [
+    ("clave 007", "clave cero cero siete"),
+    ("0", "cero"),
+    ("10", "diez"),
+]
+
+
+@pytest.mark.parametrize("text,want", LEADING_ZEROS + NOT_LEADING_ZEROS)
+def test_leading_zeros_are_said(text, want):
+    assert numwords.normalise(text) == want
+
+
+@pytest.mark.parametrize("text,want", LEADING_ZEROS_ES)
+def test_leading_zeros_are_said_es(text, want):
+    assert numwords.normalise(text, lang="es") == want
+
+
 def test_spell_out_is_the_engines_own_behaviour():
     assert numwords.normalise("30", spell_out=True) == "three zero"
     assert numwords.normalise("2024", spell_out=True) == "two zero two four"

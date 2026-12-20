@@ -273,6 +273,16 @@ def normalise(text, spell_out=False, lang="en"):
             out = digits(whole or "0", lang)
         elif big(whole):
             out = large
+        elif len(whole) > 1 and whole[0] == "0":
+            # **A number written with leading zeros is a code, not an
+            # amount** -- a one-time code, a ZIP code, "007", the minutes of
+            # "09:05" -- and is said digit by digit with its zeros.  As an
+            # integer they were gone before the engine saw them: "047291"
+            # was a five-digit amount (outspoken-nvda#10; Tomi's rule for the
+            # same class in ssi263-speech#65).  "0" alone is not one, so
+            # "0.5" is as it was; neither is an ordinal.  osp_numbers.c's
+            # num_is_code is the same rule.
+            out = digits(whole, lang)
         else:
             out = cardinal(int(whole or "0"), lang)
         if frac:

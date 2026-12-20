@@ -90,6 +90,12 @@ def corpus():
     # Leading zeros.
     out += ["0", "00", "007", "000", "0000000000000000000", "0" * 30 + "1",
             "0" * 18 + "9" * 18, "0" * 5 + "9" * 19]
+    # ...which are said digit by digit, zeros and all (#10): with a sign, a
+    # fraction, grouping commas, either side of a colon, and as an ordinal,
+    # which is not one.
+    out += ["code 047291", "zip 02134", "09:05", "-007", "00.5", "0.05",
+            "007,123", "0,123", "00,123.5", "0,000", "01", "010", "05th",
+            "007th", "0,123rd", "-0", "-00", "1,005", "10,000"]
 
     # Already grouped, partly grouped, and grouped wrongly.
     out += ["1,234", "12,345", "123,456", "1,234,567", "12,34,567", "1,2,3",

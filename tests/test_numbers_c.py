@@ -46,6 +46,21 @@ def test_named_cases_match(lib, text, spell_out, lang):
         numbers_oracle.reference(text, spell_out, lang)
 
 
+def _literal_cases():
+    """test_numwords.py's literal lists, so both halves answer to the same
+    strings -- the oracle only says they agree, and they agreed while both
+    dropped the zeros (outspoken-nvda#10)."""
+    import test_numwords
+    return ([(t, w, "en") for t, w in test_numwords.LEADING_ZEROS
+             + test_numwords.NOT_LEADING_ZEROS]
+            + [(t, w, "es") for t, w in test_numwords.LEADING_ZEROS_ES])
+
+
+@pytest.mark.parametrize("text,want,lang", _literal_cases())
+def test_leading_zeros_are_said(lib, text, want, lang):
+    assert numbers_oracle.host_normalise(lib, text, False, lang) == want
+
+
 def test_a_small_buffer_asks_for_a_bigger_one(lib):
     """The contract: the return value is the size needed, cut or not."""
     import ctypes
