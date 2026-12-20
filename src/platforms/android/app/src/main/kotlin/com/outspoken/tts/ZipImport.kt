@@ -49,7 +49,7 @@ object ZipImport {
     const val IMPORTING = ".importing"
 
     /** How a name without the zip's UTF-8 flag is read: Latin-1, which takes
-     * every byte (outspoken-nvda#20; ssi263-speech#54 and panthera-speech#42,
+     * every byte (outspoken-speech#20; ssi263-speech#54 and panthera-speech#42,
      * the same class).  An older Windows or DOS tool -- or 7-Zip by default --
      * writes a non-ASCII name in a DOS code page without the flag, and the
      * one-argument ZipInputStream reads every name as UTF-8 and throws on the

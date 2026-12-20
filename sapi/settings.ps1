@@ -230,7 +230,7 @@ function Invoke-Registration([string]$verb) {
 }
 
 # One argument for a Windows command line, quoted by the rules the program
-# at the other end parses it with (outspoken-nvda#13; panthera-speech#35).
+# at the other end parses it with (outspoken-speech#13; panthera-speech#35).
 # A backslash is literal except in front of a quote, so `"E:\"` -- the drive
 # root a folder picker returns -- escaped its own closing quote: the
 # elevated script was handed `DataRoot = E:" -MirrorSettings ...` and no
@@ -603,7 +603,7 @@ function Confirm-SharedLogging {
 # **For a while this said one thing and did the other**: the check called
 # ConvertFrom-Json, so under PowerShell 2.0 it failed every time with "the
 # term 'ConvertFrom-Json' is not recognized" -- on the very machines this
-# dialect is kept for (outspoken-nvda#15).  tests/test_ps2_dialect.py now
+# dialect is kept for (outspoken-speech#15).  tests/test_ps2_dialect.py now
 # refuses the 3.0 cmdlets by name.  On a stock Windows 7 whose .NET cannot
 # speak TLS 1.2 the check still fails with words rather than silence, which
 # is the honest best available there.
@@ -706,7 +706,7 @@ $updates.Add_Click({
     try {
         $wc = New-Object Net.WebClient
         $wc.Headers.Add('User-Agent','outspoken-sapi-settings')
-        $json = $wc.DownloadString('https://api.github.com/repos/tgeczy/outspoken-nvda/releases?per_page=20')
+        $json = $wc.DownloadString('https://api.github.com/repos/tgeczy/outspoken-speech/releases?per_page=20')
         $found = Find-NewestInstaller $json
         if ($found) { $newest = $found[0]; $asset = $found[1] }
     } catch { $problem = $_.Exception.Message }

@@ -17,6 +17,6 @@ The command-line renderer, streaming pipe protocol and C library can be used
 by independent clients.
 
 Source and build instructions:
-https://github.com/tgeczy/outspoken-nvda
+https://github.com/tgeczy/outspoken-speech
 
 Musashi: https://github.com/kstenerud/Musashi

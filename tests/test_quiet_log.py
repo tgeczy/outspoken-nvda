@@ -112,7 +112,7 @@ def test_the_full_report_is_only_ever_at_info_when_not_ready(plugin):
 
 def test_the_missing_engine_dialog_is_scheduled_from_the_timer_thread(
         plugin, monkeypatch, tmp_path):
-    """outspoken-nvda#8 (panthera-speech#33, the same line).  `_check` runs
+    """outspoken-speech#8 (panthera-speech#33, the same line).  `_check` runs
     on a `threading.Timer` and called `wx.CallLater` from it.  wx refuses to
     start a timer anywhere but the main thread, the exception was logged as
     "ROM check failed", and the dialog that tells a new user where the engine

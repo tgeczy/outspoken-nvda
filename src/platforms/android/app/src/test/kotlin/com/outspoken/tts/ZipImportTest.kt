@@ -49,7 +49,7 @@ class ZipImportTest {
             }
         }
 
-    /** outspoken-nvda#20 (ssi263-speech#54 and panthera-speech#42, the same
+    /** outspoken-speech#20 (ssi263-speech#54 and panthera-speech#42, the same
      * class).  The check read a name without the UTF-8 flag as Latin-1; the
      * extraction, and the check of a source that cannot be seeked, read it
      * as UTF-8 and threw on the first byte that is not: one stray readme with

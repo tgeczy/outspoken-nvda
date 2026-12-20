@@ -1,5 +1,5 @@
 """The settings screen rebuilt while it checks a zip to import, on the attached
-phone (outspoken-nvda#18, and the adb route running once).
+phone (outspoken-speech#18, and the adb route running once).
 
 An import shows "Checking zip" while a worker reads what the zip holds.  A
 configuration change in that time -- the screen turned, a keyboard, dark mode,

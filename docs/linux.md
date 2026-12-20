@@ -19,7 +19,7 @@ extractor in the source tree stages them. See "Your own data" below.
 | `include/osp_host.h` | the library's C interface, documented in place |
 | `README.md` | this file |
 | `LICENSE`, `THIRD_PARTY_LICENSES.md` | outSPOKEN is MIT; the 68000 interpreter inside it, Musashi, is MIT too |
-| `sources/outspoken-nvda.tar.gz` | the source tree this build came from, interpreter included; `sh build_linux.sh` rebuilds it with GCC or Clang and nothing else |
+| `sources/outspoken-speech.tar.gz` | the source tree this build came from, interpreter included; `sh build_linux.sh` rebuilds it with GCC or Clang and nothing else |
 
 Built on Ubuntu 22.04, so it runs on glibc 2.35 or newer, on x86-64 and on
 64-bit ARM.
@@ -39,8 +39,8 @@ To extract from a disk image, a `.bin` or the Spanish floppy set, run the
 extractor from the source tree with any Python 3 (it is pure Python):
 
 ```
-tar -xzf sources/outspoken-nvda.tar.gz
-python3 outspoken-nvda/tools/extract_rom.py <your image or folder> --out ~/outspoken-data/macintalk/outspoken
+tar -xzf sources/outspoken-speech.tar.gz
+python3 outspoken-speech/tools/extract_rom.py <your image or folder> --out ~/outspoken-data/macintalk/outspoken
 ```
 
 `extract_rom.py --help` lists the formats it reads.

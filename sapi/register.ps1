@@ -126,7 +126,7 @@ function Add-Tokens([string]$root) {
 }
 
 # **A folder that was named and is not one is refused, before anything is
-# touched** (outspoken-nvda#13).  Registering replaces every token with the
+# touched** (outspoken-speech#13).  Registering replaces every token with the
 # voices the host lists from the folder, so a folder that is not there --
 # `E:" -MirrorSettings Inflection=30`, which is what a drive root used to
 # arrive as -- removed every voice, registered none, and exited 0.  Only a

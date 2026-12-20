@@ -1029,7 +1029,7 @@ class SynthDriver(SynthDriver):
             #: nothing else will do: a sequence that failed -- the host
             #: refusing the text, an engine that will not open -- used to
             #: send its completion and none of its indexes, and speech then
-            #: waited for a key press (outspoken-nvda#21).  Every report
+            #: waited for a key press (outspoken-speech#21).  Every report
             #: goes through `_putIndex`, which notes it in `told`, so what
             #: a failure still owes is exactly the rest: none lost, none
             #: twice.
@@ -1106,7 +1106,7 @@ class SynthDriver(SynthDriver):
         """Queue an index for the feeder, and note that NVDA will hear it.
 
         The one way an index reaches the audio queue, so `_render` knows
-        what a failed sequence still owes (outspoken-nvda#21)."""
+        what a failed sequence still owes (outspoken-speech#21)."""
         told = getattr(self, "_told", None)
         if told is not None:
             told.append(index)
@@ -1222,7 +1222,7 @@ class SynthDriver(SynthDriver):
         # A cancel that landed while the run was being prepared is for this
         # run too: the calls above are ctypes calls that let NVDA's main
         # thread in, which is exactly where a keystroke's cancel() tends to
-        # land (outspoken-nvda#9).  Nothing is rendered, and the indexes are
+        # land (outspoken-speech#9).  Nothing is rendered, and the indexes are
         # still told about.
         if self._stopped or self._cancels != gen0:
             for index in tail:

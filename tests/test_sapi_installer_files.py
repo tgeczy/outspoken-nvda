@@ -4,7 +4,7 @@
 Two faults of the same kind, both a file list that disagreed with the code
 that uses it.
 
-outspoken-nvda#14: the installer allows 32-bit Windows -- it installs the
+outspoken-speech#14: the installer allows 32-bit Windows -- it installs the
 32-bit host for it -- and then installed a 64-bit settings launcher and a
 64-bit Python for everybody.  On 32-bit Windows the Start-menu entry and the
 "Open settings" tick at the end of Setup failed with "not a valid Win32
@@ -17,7 +17,7 @@ are the 32-bit ones, and registration from there never reaches the 64-bit
 half.  So there are two of each, and Setup installs the matching pair --
 Panthera's answer to the same fault (panthera-speech#37).
 
-outspoken-nvda#7: `build.ps1` staged `extract_rom.py` and the settings
+outspoken-speech#7: `build.ps1` staged `extract_rom.py` and the settings
 window looked for it, but the installer had no line for it, so "Extract from
 image" told every installed user the extractor was not part of the
 installation.

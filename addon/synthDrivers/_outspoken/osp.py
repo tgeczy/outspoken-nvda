@@ -594,7 +594,7 @@ def driver_entries(image):
 
 #: Characters that shape text and are never read: a word a web page broke for
 #: line wrapping, an emoji joined to the next, a byte-order mark pasted
-#: mid-line.  **Dropped, not replaced** (outspoken-nvda#24): encoded with
+#: mid-line.  **Dropped, not replaced** (outspoken-speech#24): encoded with
 #: `replace` each became "?", in the middle of a word -- "zero?width".
 _ZERO_WIDTH = {0x200B: None, 0x200C: None, 0x200D: None, 0x2060: None,
                0xFEFF: None}

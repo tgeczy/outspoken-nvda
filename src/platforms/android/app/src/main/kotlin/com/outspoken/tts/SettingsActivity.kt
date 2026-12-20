@@ -225,7 +225,7 @@ class SettingsActivity : Activity() {
 
     /** Show a zip being checked on this screen, whichever screen instance
      * this is; its outcome comes here.  Held outside the screen, as a running
-     * import is (outspoken-nvda#18; ssi263-speech#49 and panthera-speech#38,
+     * import is (outspoken-speech#18; ssi263-speech#49 and panthera-speech#38,
      * the same class): a check from a source that cannot be seeked reads the
      * whole zip, and the screen turned, dark mode, font size or a keyboard
      * rebuilt it meanwhile.  The worker then dismissed the destroyed screen's

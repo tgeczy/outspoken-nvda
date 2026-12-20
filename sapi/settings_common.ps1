@@ -39,7 +39,7 @@ function Get-SettingsFilePath([string]$override, [string]$base) {
     if ($base) { return (Join-Path $base 'outSPOKEN SAPI\settings.toml') }
     return $null
 }
-# A folder as `&` can hand it to a program (outspoken-nvda#13).  PowerShell
+# A folder as `&` can hand it to a program (outspoken-speech#13).  PowerShell
 # puts an argument with a space in it between quotes and leaves a backslash
 # in front of the closing quote alone, and on a Windows command line that
 # backslash escapes the quote: `& host --list 'C:\Data Folder\'` reaches

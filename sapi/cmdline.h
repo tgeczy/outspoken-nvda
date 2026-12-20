@@ -19,7 +19,7 @@ namespace outspoken_sapi {
  * host was started with `--serve "E:\" --inflection 30 --numbers digits`
  * and read that as ONE argument, a folder named `E:" --inflection 30
  * --numbers digits`.  No voices there, and no settings either
- * (outspoken-nvda#13).  Backslashes in front of a quote, and at the very
+ * (outspoken-speech#13).  Backslashes in front of a quote, and at the very
  * end, are doubled; a quote inside is escaped. */
 inline std::wstring quote_argument(const std::wstring &arg) {
     std::wstring out(1, L'"');

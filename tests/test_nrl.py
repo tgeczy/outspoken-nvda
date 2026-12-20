@@ -145,7 +145,7 @@ def test_search_reaches_the_right_phonemes(rules):
 
 
 def test_zero_width_characters_are_dropped_before_the_engine_sees_them():
-    """outspoken-nvda#24 (ssi263-speech#66, panthera-speech#43, the same
+    """outspoken-speech#24 (ssi263-speech#66, panthera-speech#43, the same
     class).  They shape text -- a word a web page broke for line wrapping, an
     emoji joined to the next, a byte-order mark pasted mid-line -- and are
     never read.  Encoded with `replace` each became "?", in the middle of a

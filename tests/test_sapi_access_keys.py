@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Every access key in the SAPI settings window belongs to one control.
 
-outspoken-nvda#12 (ssi263-speech#40 and panthera-speech#34, the same class).
+outspoken-speech#12 (ssi263-speech#40 and panthera-speech#34, the same class).
 "&Unregister" and "Check for SAPI &updates" shared U, and WinForms gives a
 shared key to the first match after the focused control: from the engine
 list, where focus starts, Alt+U was Unregister.  Accepting its permission

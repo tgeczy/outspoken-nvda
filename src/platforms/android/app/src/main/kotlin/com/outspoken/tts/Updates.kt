@@ -31,8 +31,8 @@ import java.net.URL
  */
 object Updates {
     const val RELEASES_API =
-        "https://api.github.com/repos/tgeczy/outspoken-nvda/releases?per_page=20"
-    const val RELEASES_PAGE = "https://github.com/tgeczy/outspoken-nvda/releases"
+        "https://api.github.com/repos/tgeczy/outspoken-speech/releases?per_page=20"
+    const val RELEASES_PAGE = "https://github.com/tgeczy/outspoken-speech/releases"
 
     /** What this project's APK asset is called. Pinned to the shape rather than
      * to `.apk` alone, so the sibling project's APK -- or a one-off build -- on

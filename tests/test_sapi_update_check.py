@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Which installer "Check for SAPI updates" offers, from GitHub's own answer.
 
-outspoken-nvda#15.  The check called ConvertFrom-Json, a PowerShell 3.0
+outspoken-speech#15.  The check called ConvertFrom-Json, a PowerShell 3.0
 cmdlet, in a script kept in PowerShell 2.0's dialect for stock Windows 7: it
 could never succeed there.  The JSON is now read by .NET's
 JavaScriptSerializer, which PowerShell 2.0 can reach, and that changed the

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """A data folder at a drive root, or one whose path ends in a backslash.
 
-outspoken-nvda#13 (panthera-speech#35, the same class).  Paths were pasted
+outspoken-speech#13 (panthera-speech#35, the same class).  Paths were pasted
 into command lines as `"{0}"`, and on a Windows command line a backslash in
 front of a quote escapes the quote: `"E:\\"` -- the drive root a folder
 picker returns -- swallowed its own closing quote and everything after it.

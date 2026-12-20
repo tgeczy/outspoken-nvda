@@ -425,7 +425,7 @@ static unsigned long long num_value(const unsigned char *s, size_t n)
  * **A number written with leading zeros is a code, not an amount**, and is
  * said digit by digit with its zeros.  As a value they were gone before the
  * engine saw them: a six-digit one-time code was read as a five-digit amount
- * (outspoken-nvda#10; Tomi's rule for the same class in ssi263-speech#65).
+ * (outspoken-speech#10; Tomi's rule for the same class in ssi263-speech#65).
  * "0" alone is not one.  numwords.py's `len(whole) > 1 and whole[0] == "0"`
  * is the same rule. */
 static int num_is_code(const unsigned char *s, size_t n)

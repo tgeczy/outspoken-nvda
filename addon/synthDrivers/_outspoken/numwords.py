@@ -295,7 +295,7 @@ def normalise(text, spell_out=False, lang="en"):
             # amount** -- a one-time code, a ZIP code, "007", the minutes of
             # "09:05" -- and is said digit by digit with its zeros.  As an
             # integer they were gone before the engine saw them: "047291"
-            # was a five-digit amount (outspoken-nvda#10; Tomi's rule for the
+            # was a five-digit amount (outspoken-speech#10; Tomi's rule for the
             # same class in ssi263-speech#65).  "0" alone is not one, so
             # "0.5" is as it was; neither is an ordinal.  osp_numbers.c's
             # num_is_code is the same rule.

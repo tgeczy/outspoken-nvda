@@ -216,7 +216,7 @@ _MESSAGE = (
     "The synthesizer is listed in NVDA either way, and says what is missing if "
     "you select it before then.\n\n"
     "The extractor is a single Python file you download and run:\n"
-    "https://github.com/tgeczy/outspoken-nvda/blob/main/tools/extract_rom.py\n"
+    "https://github.com/tgeczy/outspoken-speech/blob/main/tools/extract_rom.py\n"
     "It needs Python 3.8 or newer installed (tested on 3.13), and the machfs "
     "package for disk images -- py -3 -m pip install machfs\n\n"
     "If you have the Tiger or Leopard speech add-ons too, they share the same "
@@ -392,7 +392,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             #: itself below Panthera on purpose: its dialog can only open a
             #: folder, and Panthera's installs the engine for you.
             #:
-            #: **Through `wx.CallAfter`** (outspoken-nvda#8).  This runs on a
+            #: **Through `wx.CallAfter`** (outspoken-speech#8).  This runs on a
             #: `threading.Timer` thread, and wx refuses to start a timer
             #: anywhere but the main thread: the bare `CallLater` raised, the
             #: `except` below logged "ROM check failed", and this dialog had

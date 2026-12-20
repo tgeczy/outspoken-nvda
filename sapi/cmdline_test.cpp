@@ -1,4 +1,4 @@
-/* The host's command line, as a host receives it (outspoken-nvda#13).
+/* The host's command line, as a host receives it (outspoken-speech#13).
  *
  * The SAPI engine starts `osp_host.exe --serve <data folder> --inflection N
  * --numbers <style>`.  This builds that line with the engine's own

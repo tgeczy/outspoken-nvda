@@ -45,7 +45,7 @@ if ($LASTEXITCODE) { throw "the SAPI engine garbles its host's command line" }
 # anyone at a command line.
 #
 # **In both widths, and the installer puts down the one that matches the
-# Windows it lands on** (outspoken-nvda#14).  It was x64 alone, installed
+# Windows it lands on** (outspoken-speech#14).  It was x64 alone, installed
 # for everybody, so on 32-bit Windows -- which the installer allows, and
 # installs the 32-bit host for -- the Start-menu entry and "Open settings"
 # failed with "not a valid Win32 application".  One x86 launcher for
@@ -124,7 +124,7 @@ Get-ChildItem -Recurse (Join-Path $drv "_outspoken") -Directory -Filter "__pycac
 # revived for.
 #
 # amd64 for 64-bit Windows and win32 for 32-bit Windows, which cannot run
-# the other (outspoken-nvda#14); the installer puts one of them in
+# the other (outspoken-speech#14); the installer puts one of them in
 # {app}\python, so the settings window finds python\python.exe either way.
 foreach ($pyArch in "amd64","win32") {
   $py = Join-Path $stage $(if ($pyArch -eq "amd64") { "python" } else { "python-x86" })

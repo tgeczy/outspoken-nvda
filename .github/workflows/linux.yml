@@ -98,7 +98,7 @@ jobs:
           cp src/osp_host.h "$out/include/"
           cp docs/linux.md "$out/README.md"
           cp LICENSE THIRD_PARTY_LICENSES.md "$out/"
-          git archive --format=tar.gz -o "$PWD/$out/sources/outspoken-nvda.tar.gz" HEAD
+          git archive --format=tar.gz --prefix=outspoken-speech/ -o "$PWD/$out/sources/outspoken-speech.tar.gz" HEAD
           tar -czf "build/outspoken-linux-${{ matrix.arch }}.tar.gz" -C build \
             "outspoken-linux-${{ matrix.arch }}"
           ls -l build/*.tar.gz

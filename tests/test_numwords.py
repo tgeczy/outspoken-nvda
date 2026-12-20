@@ -70,7 +70,7 @@ def test_normalise(text, want):
     assert numwords.normalise(text) == want
 
 
-#: outspoken-nvda#10: a number written with leading zeros is a code, not an
+#: outspoken-speech#10: a number written with leading zeros is a code, not an
 #: amount.  It was converted as an integer, so a six-digit one-time code was
 #: read as a five-digit amount and "007" as "seven".  Tomi's rule, from the
 #: same class in ssi263-speech#65: said digit by digit, the zeros with it.

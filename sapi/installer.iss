@@ -20,8 +20,8 @@
 AppId={{4D6071E1-B142-4F49-8C5C-97C661EA748B}
 AppName=outSPOKEN SAPI
 AppVersion={#AppVer}
-AppPublisher=outSPOKEN NVDA project
-AppSupportURL=https://github.com/tgeczy/outspoken-nvda
+AppPublisher=outSPOKEN project
+AppSupportURL=https://github.com/tgeczy/outspoken-speech
 DefaultDirName={autopf}\outSPOKEN SAPI
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
@@ -46,7 +46,7 @@ Source: "{#StageDir}\settings_common.ps1"; DestDir: "{app}"
 Source: "{#StageDir}\settings.cmd"; DestDir: "{app}"
 ; The settings launcher in the width of the Windows it lands on.  It was the
 ; 64-bit one for everybody, and 32-bit Windows could not start it
-; (outspoken-nvda#14).  Not the 32-bit one for everybody either: on 64-bit
+; (outspoken-speech#14).  Not the 32-bit one for everybody either: on 64-bit
 ; Windows that would start the 32-bit PowerShell, and a registration from
 ; there never reaches the 64-bit registry or the 64-bit regsvr32.
 ; `ignoreversion` on everything that depends on the install mode: an upgrade
@@ -57,7 +57,7 @@ Source: "{#StageDir}\outspoken_settings.exe"; DestDir: "{app}"; Flags: ignorever
 Source: "{#StageDir}\x86\outspoken_settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 ; The extractor the settings window's "Extract from image" runs.  build.ps1
 ; always staged it and nothing installed it, so the button said the
-; extractor was not part of the installation (outspoken-nvda#7).
+; extractor was not part of the installation (outspoken-speech#7).
 Source: "{#StageDir}\extract_rom.py"; DestDir: "{app}"
 Source: "{#StageDir}\synthDrivers\*"; DestDir: "{app}\synthDrivers"; Flags: recursesubdirs
 ; python.org's embeddable Python, which runs the extractor: the one this

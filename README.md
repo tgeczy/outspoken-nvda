@@ -1,4 +1,4 @@
-# outspoken-nvda
+# outspoken-speech
 
 An NVDA synthesizer driver for five Macintosh speech engines, all run as real
 68000 code under an emulator:
@@ -120,7 +120,7 @@ the file stops at 4 MB and starts over. `/d 0` turns it off again.
 > **Status: all five engines speak inside NVDA.** Thirty-six voices —
 > thirty-four English and two Spanish — rate, pitch, interruption, symbols
 > and numbers. 354 tests: `py -3 -m pytest tests -q`. Working log in
-> [`outspoken-nvda-notes.md`](outspoken-nvda-notes.md).
+> [`outspoken-speech-notes.md`](outspoken-speech-notes.md).
 >
 > Carlos and Catalina arrived on 2026-08-30, tagged Mexican Spanish for
 > NVDA's automatic language switching and for SAPI's language filters, and

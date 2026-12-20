@@ -219,7 +219,7 @@ def test_a_cancel_mid_render_abandons_the_rest_and_loses_no_index():
 
 
 def test_a_cancel_while_the_text_is_prepared_abandons_it_too():
-    """outspoken-nvda#9: the cancel lands while the worker is preparing the
+    """outspoken-speech#9: the cancel lands while the worker is preparing the
     run -- settings, apply, volume, translate are ctypes calls that let NVDA's
     main thread in, so that is where a keystroke's cancel() tends to land.
     `_flush` used to read the cancel count afresh after them, render the
@@ -409,7 +409,7 @@ def test_an_item_taken_just_before_a_cancel_is_not_spoken_after_it():
 
 
 # ---------------------------------------------------------------------------
-# outspoken-nvda#21: an utterance that fails still owes NVDA its indexes.
+# outspoken-speech#21: an utterance that fails still owes NVDA its indexes.
 #
 # NVDA's speech manager pushes the next utterance when the LAST index of the
 # current one comes back, and nothing else will do: a sequence that failed --

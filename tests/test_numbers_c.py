@@ -49,7 +49,7 @@ def test_named_cases_match(lib, text, spell_out, lang):
 def _literal_cases():
     """test_numwords.py's literal lists, so both halves answer to the same
     strings -- the oracle only says they agree, and they agreed while both
-    dropped the zeros (outspoken-nvda#10)."""
+    dropped the zeros (outspoken-speech#10)."""
     import test_numwords
     return ([(t, w, "en") for t, w in test_numwords.LEADING_ZEROS
              + test_numwords.NOT_LEADING_ZEROS + test_numwords.SENTENCE_END

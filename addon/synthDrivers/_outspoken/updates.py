@@ -47,11 +47,11 @@ import re
 #:
 #: Drafts and prereleases are skipped here rather than by the endpoint: a draft
 #: under test must never advertise itself to everybody.
-RELEASES_API = ("https://api.github.com/repos/tgeczy/outspoken-nvda"
+RELEASES_API = ("https://api.github.com/repos/tgeczy/outspoken-speech"
                 "/releases?per_page=20")
 
 #: Where to send somebody who wants it.  The human page, not the API.
-LATEST_PAGE = "https://github.com/tgeczy/outspoken-nvda/releases"
+LATEST_PAGE = "https://github.com/tgeczy/outspoken-speech/releases"
 
 #: What the add-on's own asset is called.  Pinned to the shape rather than to
 #: `.nvda-addon` alone, so that a second add-on ever attached to a release --
@@ -195,7 +195,7 @@ def latest_release(timeout=10, opener=None):
                 request = urllib.request.Request(url, headers={
                     # GitHub refuses an unidentified caller, and this says
                     # who we are without saying anything about the machine.
-                    "User-Agent": "outspoken-nvda-addon",
+                    "User-Agent": "outspoken-addon",
                     "Accept": "application/vnd.github+json",
                 })
                 with urllib.request.urlopen(request, timeout=timeout) as r:
@@ -234,7 +234,7 @@ def fetch(url, timeout=60):
     except OSError:
         pass
     request = urllib.request.Request(url, headers={
-        "User-Agent": "outspoken-nvda-addon"})
+        "User-Agent": "outspoken-addon"})
     with urllib.request.urlopen(request, timeout=timeout) as r:
         data = r.read()
     with open(path, "wb") as f:

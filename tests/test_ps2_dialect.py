@@ -23,7 +23,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _SAPI = os.path.join(os.path.dirname(_HERE), "sapi")
 
 #: Every script the installer puts down.  `settings_common.ps1` is dot-sourced
-#: by the other two and was not scanned at all until outspoken-nvda#15.
+#: by the other two and was not scanned at all until outspoken-speech#15.
 SCRIPTS = ("register.ps1", "settings.ps1", "settings_common.ps1")
 
 #: Construct -> the 2.0-dialect replacement, as used in these files already.
@@ -36,7 +36,7 @@ BANNED = (
     (r"::new\(", "New-Object"),
     (r"Get-ChildItem[^\n]*-Depth", "a narrowed path, then -Recurse"),
     (r"-shr\b|-shl\b", "arithmetic"),
-    # outspoken-nvda#15: "Check for SAPI updates" called ConvertFrom-Json and
+    # outspoken-speech#15: "Check for SAPI updates" called ConvertFrom-Json and
     # so could never succeed on the machines this dialect is kept for, while
     # the comment above it said the JSON was read another way.
     (r"ConvertFrom-Json|ConvertTo-Json",
