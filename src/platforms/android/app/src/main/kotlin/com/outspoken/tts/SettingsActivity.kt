@@ -348,7 +348,13 @@ class SettingsActivity : Activity() {
                     // or every 4 MB when the size is unknown, is not.
                     val step = if (t > 0) d * 500 / t else d shr 22
                     if (step != lastStep) { lastStep = step; listener?.invoke(this) }
-                }) { cancelled }
+                }, { cancelled }) {
+                    // Best effort, as removal's is: no worker may be running,
+                    // and one that will not stop is no reason to refuse an
+                    // import that is already on disk.
+                    try { OutspokenWorkers.restart() }
+                    catch (e: Throwable) { Log.w("Outspoken", "the worker did not retire", e) }
+                }
             }
             listener?.invoke(this)
         }.start()

@@ -116,6 +116,42 @@ class ZipImportTest {
         }
     }
 
+    /** panthera-speech#41, the same fault here.  The worker process has the
+     * engine open, and an import replaced the folders under it without a
+     * word; removal has always retired the worker first.  The import now
+     * says so once, when the whole zip is on disk and before the first
+     * folder is replaced -- and never for an import that fails or is
+     * cancelled before that. */
+    @Test fun theWorkerIsRetiredOnceJustBeforeTheFirstFolderIsReplaced() {
+        val file = archive(data("outspoken/"))
+        for (source in sources(file)) {
+            val root = temp.newFolder()
+            val old = File(root, "macintalk2/stale.bin").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(6)) }
+            val oldVoice = File(root, "voices/Bruce/old.bin").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(8)) }
+            val seen = ArrayList<String>()
+            ZipImport.extract(source, ZipImport.inspect(source), root, { _, _ -> }, { false }) {
+                seen.add("old=${old.exists()} oldVoice=${oldVoice.exists()} " +
+                    "new=${File(root, "macintalk2/Cecy_1.bin").exists()} " +
+                    "pro=${File(root, "macintalkpro").exists()}")
+            }
+            assertEquals(listOf("old=true oldVoice=true new=false pro=false"), seen)
+            assertFalse(old.exists())
+            assertTrue(File(root, "macintalk2/Cecy_1.bin").isFile)
+        }
+    }
+
+    @Test fun aCancelledImportRetiresNothing() {
+        val root = temp.newFolder()
+        val file = archive(data(""))
+        var polls = 0
+        var retired = 0
+        try {
+            ZipImport.extract(ZipImport.source(file), ZipImport.inspect(ZipImport.source(file)), root,
+                { _, _ -> }, { ++polls > 2 }) { retired++ }
+            fail("expected the cancel")
+        } catch (e: ZipImport.Cancelled) { /* expected */ }
+        assertEquals(0, retired)
+    }
 
     @Test fun everyWrapperImportsFlatFromFilesAndStreams() {
         for (prefix in listOf("", "outspoken/", "OUTSPOKEN/", "outspoken-data/",

@@ -411,9 +411,19 @@ object ZipImport {
      * `voices`, only once the whole zip has been written.  `progress(done,
      * total)` is called as bytes of the zip go by; `total` is -1 when the
      * source would not say its size.  `cancelled()` is polled between
-     * writes.  Returns the units now in place. */
+     * writes.  Returns the units now in place.
+     *
+     * `retire()` is called once, when the whole zip is on disk and before the
+     * first folder is replaced, with everything that was there still whole
+     * (panthera-speech#41, the same fault here).  The worker process has the
+     * engine open, and nothing told it: after an import of another copy of an
+     * engine that had already spoken, the old one went on speaking until the
+     * worker happened to be retired for some other reason.  Removal has
+     * always retired the worker first.  Not called for an import that fails
+     * or is cancelled before the swap: nothing changed, so nothing stops. */
     fun extract(source: Source, plan: Plan, root: File,
-                progress: (Long, Long) -> Unit, cancelled: () -> Boolean): List<String> {
+                progress: (Long, Long) -> Unit, cancelled: () -> Boolean,
+                retire: () -> Unit = {}): List<String> {
         check(plan.refusal == null && plan.found.isNotEmpty()) { "nothing to import" }
         // The longest prefix wins, so a folder inside another folder's
         // prefix sends its files where they belong.
@@ -452,6 +462,7 @@ object ZipImport {
             for (found in plan.found)
                 if (!targets.first { it.first === found }.second.isDirectory)
                     throw IOException("the import of ${found.unit} is incomplete")
+            retire()
             for (found in plan.found) {
                 val dir = targets.first { it.first === found }.second
                 val live = File(root, found.unit)
