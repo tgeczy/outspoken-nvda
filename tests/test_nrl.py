@@ -142,3 +142,17 @@ def test_search_reaches_the_right_phonemes(rules):
     fixed = nrl.translate(nrl.respell("search", _dictionary()), rules)
     assert plain.startswith("SIY"), plain
     assert fixed.startswith("SER"), fixed
+
+
+def test_zero_width_characters_are_dropped_before_the_engine_sees_them():
+    """outspoken-nvda#24 (ssi263-speech#66, panthera-speech#43, the same
+    class).  They shape text -- a word a web page broke for line wrapping, an
+    emoji joined to the next, a byte-order mark pasted mid-line -- and are
+    never read.  Encoded with `replace` each became "?", in the middle of a
+    word: "zero?width"."""
+    import osp
+    for mark in u"\u200b\u200c\u200d\u2060\ufeff":
+        assert osp.for_engine(u"zero" + mark + u"width") == b"zerowidth"
+    # Everything else is as it was: MacRoman where it has the character,
+    # "?" where it has not.
+    assert osp.for_engine(u"caf\u00e9 \u2014 \u4e2d") == u"caf\u00e9 \u2014 ".encode("mac_roman") + b"?"

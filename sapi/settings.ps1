@@ -440,7 +440,7 @@ $extract.AccessibleName = 'Extract from image'
 $extract.AccessibleDescription = 'Read speech engines out of your own Mac disk image or self-mounting floppy set'
 $extract.Location = New-Object Drawing.Point(200,300); $extract.AutoSize=$true
 $updates = New-Object Windows.Forms.Button
-$updates.Text = 'Check for SAPI &updates...'
+$updates.Text = 'Chec&k for SAPI updates...'
 $updates.AccessibleName = 'Check for SAPI updates'
 $updates.Location = New-Object Drawing.Point(340,300); $updates.AutoSize=$true
 
