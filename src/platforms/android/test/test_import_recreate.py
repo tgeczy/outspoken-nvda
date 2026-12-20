@@ -19,7 +19,17 @@ must be the one it was, the log must show no crash, and the rebuilt screen
 must report the check's outcome exactly once.  Dark mode is put back as it
 was.
 
-    python test_import_recreate.py [--tries 3] [--entries 600000]
+    python test_import_recreate.py [--tries 3] [--entries 600000] [--confirm]
+
+`--confirm` adds the second half: a plan waiting for its answer survives a
+rebuild too.  A tiny zip that *could* be imported -- one voice folder named
+ZzOutspokenProbe holding one byte -- is started the same way; a release build
+asks "Import engine data?" and waits.  Dark mode is switched while it waits,
+and the rebuilt screen must ask again, with the outcome still found only
+once.  Nobody answers: the app is stopped, so nothing is imported.  **Do not
+press OK on the phone while it runs.**  It runs only against a release build
+that has just passed the first half -- a debug build imports from adb without
+asking, and so does any build from before the fix.
 
 ANDROID_SERIAL picks the device.  The screen must be unlocked.  Works with a
 debug or a release build; against a build from before the fix it fails (that
@@ -74,11 +84,60 @@ def slow_zip(path, entries):
         f.write(local); f.write(central); f.write(zip64); f.write(locator); f.write(eocd)
 
 
+def probe_zip(path):
+    import zipfile
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("outspoken/voices/ZzOutspokenProbe/probe.bin", b"\0")
+
+
+def debuggable():
+    flags = [ln for ln in adb("shell", "dumpsys", "package", PKG).splitlines() if "pkgFlags" in ln or " flags=" in ln]
+    return any("DEBUGGABLE" in ln for ln in flags)
+
+
+def confirm_survives(tmp, night):
+    """-> True when the question was asked again after the rebuild, with the
+    outcome found once.  The app is stopped before anybody can answer."""
+    local = os.path.join(tmp, "probe.zip")
+    probe_zip(local)
+    remote = DEVICE_DIR + "/probe.zip"
+    adb("push", local, remote)
+    try:
+        adb("shell", "am", "force-stop", PKG)
+        adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "-n", ACT, "--es", "import", remote)
+        before = pid()
+        time.sleep(2.0)
+        first = adb("logcat", "-d", "-v", "brief")
+        asked_first = sum(1 for ln in first.splitlines() if "OutspokenImport" in ln and "asking about" in ln)
+        if asked_first != 1:
+            print("FAIL the question was asked %d time(s) before the rebuild; stopping the app" % asked_first)
+            return False
+        adb("shell", "cmd", "uimode", "night", "no" if night == "yes" else "yes")
+        time.sleep(4.0)
+        after = pid()
+        log = adb("logcat", "-d", "-v", "brief")
+        crashed = "not attached to window manager" in log or "FATAL EXCEPTION" in log
+        asked = sum(1 for ln in log.splitlines() if "OutspokenImport" in ln and "asking about" in ln)
+        told = sum(1 for ln in log.splitlines() if "OutspokenImport" in ln and "plan for" in ln)
+        ok = bool(before) and after == before and not crashed and asked == 2 and told == 1
+        print("%-4s the question: process %s -> %s, %s, asked %d time(s), the outcome found %d time(s)" % (
+            "ok" if ok else "FAIL", before or "-", after or "(gone)",
+            "a crash in the log" if crashed else "no crash in the log", asked, told))
+        return ok
+    finally:
+        adb("shell", "am", "force-stop", PKG, check=False)      # nobody answers: nothing is imported
+        adb("shell", "cmd", "uimode", "night", night, check=False)
+        adb("shell", "rm", "-f", remote, check=False)
+        os.remove(local)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tries", type=int, default=3)
     ap.add_argument("--entries", type=int, default=600000)
     ap.add_argument("--wait", type=float, default=12.0)
+    ap.add_argument("--confirm", action="store_true")
     a = ap.parse_args()
     tmp = tempfile.mkdtemp(prefix="outspoken_recreate_")
     local = os.path.join(tmp, "no-engine.zip")
@@ -112,13 +171,20 @@ def main():
                         print("     " + ln[:190])
             adb("shell", "cmd", "uimode", "night", night)
             time.sleep(1.0)
+        if a.confirm:
+            if bad:
+                print("skip the question: the first half failed, so this build may import without asking")
+            elif debuggable():
+                print("skip the question: a debug build imports from adb without asking")
+            else:
+                bad += not confirm_survives(tmp, night)
     finally:
         adb("shell", "cmd", "uimode", "night", night, check=False)
         adb("shell", "am", "force-stop", PKG, check=False)
         adb("shell", "rm", "-f", remote, check=False)
         os.remove(local)
         os.rmdir(tmp)
-    print("import recreate: %s" % ("%d of %d FAILED" % (bad, a.tries) if bad else "all ok"))
+    print("import recreate: %s" % ("%d FAILED" % bad if bad else "all ok"))
     return 1 if bad else 0
 
 

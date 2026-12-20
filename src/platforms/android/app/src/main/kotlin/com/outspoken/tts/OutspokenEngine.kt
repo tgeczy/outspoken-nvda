@@ -545,15 +545,16 @@ object OutspokenEngine {
         val wanted = units.filter { it in ZipImport.UNITS }
         if (wanted.isEmpty()) return 0L
         // One worker here, not one per family, so it is retired once for the
-        // whole removal rather than between units.
-        try { OutspokenWorkers.restart() }
-        catch (e: Throwable) { Log.w("OutspokenEngine", "the worker did not retire", e) }
-        for (unit in wanted) {
-            progress(unit)
-            for (folder in unitFolders(candidateRoots(ctx), unit)) {
-                val size = ProtectedStorage.size(folder)
-                if (folder.deleteRecursively()) freed += size
-                else Log.w("OutspokenEngine", "could not remove $folder")
+        // whole removal rather than between units -- and kept from starting
+        // again until the last folder is gone (OutspokenWorkers.whileStopped).
+        OutspokenWorkers.whileStopped {
+            for (unit in wanted) {
+                progress(unit)
+                for (folder in unitFolders(candidateRoots(ctx), unit)) {
+                    val size = ProtectedStorage.size(folder)
+                    if (folder.deleteRecursively()) freed += size
+                    else Log.w("OutspokenEngine", "could not remove $folder")
+                }
             }
         }
         forgetUnits(ctx, wanted)

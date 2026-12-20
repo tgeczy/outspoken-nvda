@@ -160,10 +160,14 @@ object ZipImport {
         val bytes: Long get() = found.sumOf { it.bytes }
     }
 
-    fun inspect(source: Source): Plan {
+    /** `cancelled()` is polled while a source that cannot be seeked is read
+     * to its end -- the only check that takes long -- and stops it with
+     * [Cancelled]: a check outlives the screen that started it, and a source
+     * that stalls would otherwise be read for ever. */
+    fun inspect(source: Source, cancelled: () -> Boolean = { false }): Plan {
         val channel = source.channel()
         return if (channel != null) channel.use { inspectSeekable(it) }
-        else inspectStreamed(source)
+        else inspectStreamed(source, cancelled)
     }
 
     /** Slashes one way, and nothing that leaves the folder. Null means the
@@ -379,20 +383,25 @@ object ZipImport {
 
     // ---- front to back, for a source that cannot be seeked -----------------
 
-    private fun inspectStreamed(source: Source): Plan = try {
+    private fun inspectStreamed(source: Source, cancelled: () -> Boolean): Plan = try {
         val entries = ArrayList<Entry>()
         ZipInputStream(BufferedInputStream(source.open(), 1 shl 16), NAMES).use { zip ->
             val buffer = ByteArray(1 shl 16)
             while (true) {
                 val e = zip.nextEntry ?: break
                 var size = 0L
-                while (true) { val n = zip.read(buffer); if (n < 0) break; size += n }
+                while (true) {
+                    if (cancelled()) throw Cancelled()
+                    val n = zip.read(buffer); if (n < 0) break; size += n
+                }
                 entries.add(Entry(e.name, size, e.compressedSize, e.method, -1))
                 zip.closeEntry()
             }
         }
         if (entries.isEmpty()) throw IOException("no entries")
         plan(entries)
+    } catch (e: Cancelled) {
+        throw e
     } catch (e: IOException) {
         // Android's own ZipInputStream refuses a `..` path before this code
         // sees it; the refusal reads the same either way.
@@ -413,17 +422,20 @@ object ZipImport {
      * source would not say its size.  `cancelled()` is polled between
      * writes.  Returns the units now in place.
      *
-     * `retire()` is called once, when the whole zip is on disk and before the
-     * first folder is replaced, with everything that was there still whole
-     * (panthera-speech#41, the same fault here).  The worker process has the
-     * engine open, and nothing told it: after an import of another copy of an
-     * engine that had already spoken, the old one went on speaking until the
-     * worker happened to be retired for some other reason.  Removal has
-     * always retired the worker first.  Not called for an import that fails
-     * or is cancelled before the swap: nothing changed, so nothing stops. */
+     * `swap` is handed the whole swap, once, as a function to run: when the
+     * zip is on disk, every folder of the plan is known to be complete, and
+     * nothing has been replaced yet (panthera-speech#41, the same fault
+     * here).  The worker process has the engine open, and nothing told it:
+     * after an import of another copy of an engine that had already spoken,
+     * the old one went on speaking until the worker happened to be retired
+     * for some other reason.  The settings screen runs the swap with the
+     * worker stopped and none able to start (OutspokenWorkers.whileStopped):
+     * stopping it first is not enough, because the next utterance starts
+     * another, which opens whatever is on disk at that moment.  Not called
+     * for an import that fails or is cancelled before the swap. */
     fun extract(source: Source, plan: Plan, root: File,
                 progress: (Long, Long) -> Unit, cancelled: () -> Boolean,
-                retire: () -> Unit = {}): List<String> {
+                swap: (() -> Unit) -> Unit = { it() }): List<String> {
         check(plan.refusal == null && plan.found.isNotEmpty()) { "nothing to import" }
         // The longest prefix wins, so a folder inside another folder's
         // prefix sends its files where they belong.
@@ -462,25 +474,31 @@ object ZipImport {
             for (found in plan.found)
                 if (!targets.first { it.first === found }.second.isDirectory)
                     throw IOException("the import of ${found.unit} is incomplete")
-            retire()
-            for (found in plan.found) {
-                val dir = targets.first { it.first === found }.second
-                val live = File(root, found.unit)
-                if (found.unit == VOICES && live.isDirectory) {
-                    // Merged: each voice folder replaces its namesake and
-                    // the others stay.
-                    for (voice in dir.listFiles()?.sortedBy { it.name } ?: emptyList()) {
-                        val twin = File(live, voice.name)
-                        if (twin.exists()) twin.deleteRecursively()
-                        if (!voice.renameTo(twin)) throw IOException("could not move ${voice.name} into place")
+            // A caller that is handed the swap and does not run it would
+            // otherwise be told the import had worked.
+            var swapped = false
+            swap {
+                for (found in plan.found) {
+                    val dir = targets.first { it.first === found }.second
+                    val live = File(root, found.unit)
+                    if (found.unit == VOICES && live.isDirectory) {
+                        // Merged: each voice folder replaces its namesake and
+                        // the others stay.
+                        for (voice in dir.listFiles()?.sortedBy { it.name } ?: emptyList()) {
+                            val twin = File(live, voice.name)
+                            if (twin.exists()) twin.deleteRecursively()
+                            if (!voice.renameTo(twin)) throw IOException("could not move ${voice.name} into place")
+                        }
+                        dir.deleteRecursively()
+                    } else {
+                        if (live.exists()) live.deleteRecursively()
+                        if (!dir.renameTo(live)) throw IOException("could not move ${found.unit} into place")
                     }
-                    dir.deleteRecursively()
-                } else {
-                    if (live.exists()) live.deleteRecursively()
-                    if (!dir.renameTo(live)) throw IOException("could not move ${found.unit} into place")
+                    done.add(found.unit)
                 }
-                done.add(found.unit)
+                swapped = true
             }
+            if (!swapped) throw IOException("the import was not put in place")
             progress(source.size, source.size)
             return done
         } catch (e: Throwable) {

@@ -87,11 +87,28 @@ internal object OutspokenWorkers {
         synchronized(lock) { if (connection === current) connection = null }
     }
 
+    private val gate = WorkerGate()
+
+    /** Run `block` -- engine data being replaced, or removed -- with no
+     * worker alive and none able to start until it returns: see WorkerGate.
+     * The gate shuts first, so nothing can start between the old worker
+     * dying and the block beginning.  Retiring is best effort, as it always
+     * was: there may be no worker, and one that will not stop is no reason
+     * to refuse an import that is already on disk. */
+    fun <T> whileStopped(block: () -> T): T = gate.held {
+        try { restart() }
+        catch (e: Throwable) { android.util.Log.w("OutspokenEngine", "the worker did not retire", e) }
+        block()
+    }
+
     // Synthesis callers are serialized. Lifecycle callbacks and stop are not.
     fun get(context: Context): IOutspokenWorker {
         check(Looper.myLooper() != Looper.getMainLooper())
         val ctx = context.applicationContext
         while (true) {
+            // Not while engine data is being replaced or removed: a worker
+            // started now would open the old folder, or half of it.
+            check(gate.await(30_000)) { "Engine data is being replaced" }
             val current = synchronized(lock) {
                 connection ?: Connection(ctx).also { made ->
                     made.bound = ctx.bindService(Intent(ctx, OutspokenWorkerService::class.java),

@@ -119,38 +119,68 @@ class ZipImportTest {
     /** panthera-speech#41, the same fault here.  The worker process has the
      * engine open, and an import replaced the folders under it without a
      * word; removal has always retired the worker first.  The import now
-     * says so once, when the whole zip is on disk and before the first
-     * folder is replaced -- and never for an import that fails or is
-     * cancelled before that. */
-    @Test fun theWorkerIsRetiredOnceJustBeforeTheFirstFolderIsReplaced() {
+     * hands the whole swap to its caller, once, when the zip is on disk and
+     * nothing has been replaced -- so the caller can stop the worker and keep
+     * another from starting until the last folder is in place -- and never
+     * for an import that fails or is cancelled before that. */
+    @Test fun theSwapIsHandedOverOnceWithEverythingStillInPlace() {
         val file = archive(data("outspoken/"))
         for (source in sources(file)) {
             val root = temp.newFolder()
             val old = File(root, "macintalk2/stale.bin").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(6)) }
             val oldVoice = File(root, "voices/Bruce/old.bin").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(8)) }
+            fun state() = "old=${old.exists()} oldVoice=${oldVoice.exists()} " +
+                "new=${File(root, "macintalk2/Cecy_1.bin").exists()} pro=${File(root, "macintalkpro").exists()} " +
+                "voice=${File(root, "voices/Bruce/ttvd_110.bin").exists()}"
             val seen = ArrayList<String>()
-            ZipImport.extract(source, ZipImport.inspect(source), root, { _, _ -> }, { false }) {
-                seen.add("old=${old.exists()} oldVoice=${oldVoice.exists()} " +
-                    "new=${File(root, "macintalk2/Cecy_1.bin").exists()} " +
-                    "pro=${File(root, "macintalkpro").exists()}")
+            ZipImport.extract(source, ZipImport.inspect(source), root, { _, _ -> }, { false }) { swap ->
+                seen.add("before " + state()); swap(); seen.add("after " + state())
             }
-            assertEquals(listOf("old=true oldVoice=true new=false pro=false"), seen)
-            assertFalse(old.exists())
-            assertTrue(File(root, "macintalk2/Cecy_1.bin").isFile)
+            assertEquals(listOf(
+                "before old=true oldVoice=true new=false pro=false voice=false",
+                "after old=false oldVoice=false new=true pro=true voice=true"), seen)
         }
     }
 
-    @Test fun aCancelledImportRetiresNothing() {
+    @Test fun aCancelledImportSwapsNothing() {
         val root = temp.newFolder()
         val file = archive(data(""))
         var polls = 0
-        var retired = 0
+        var swaps = 0
         try {
             ZipImport.extract(ZipImport.source(file), ZipImport.inspect(ZipImport.source(file)), root,
-                { _, _ -> }, { ++polls > 2 }) { retired++ }
+                { _, _ -> }, { ++polls > 2 }) { swap -> swaps++; swap() }
             fail("expected the cancel")
         } catch (e: ZipImport.Cancelled) { /* expected */ }
-        assertEquals(0, retired)
+        assertEquals(0, swaps)
+    }
+
+    /** The trap in a parameter that is a function taking a function: a
+     * caller that forgets to run what it is handed would import nothing and
+     * be told it had.  It is told otherwise. */
+    @Test fun aCallerThatDoesNotRunTheSwapIsNotToldItWorked() {
+        val root = temp.newFolder()
+        val file = archive(data(""))
+        try {
+            ZipImport.extract(ZipImport.source(file), ZipImport.inspect(ZipImport.source(file)), root,
+                { _, _ -> }, { false }) { }
+            fail("an import that swapped nothing reported success")
+        } catch (e: java.io.IOException) { /* expected */ }
+        assertEquals(emptyList<String>(), root.list()!!.toList())
+    }
+
+    /** A check that outlives its screen can be told to stop reading: a
+     * source that cannot be seeked is read to its end, and one that stalls
+     * would otherwise be read for ever. */
+    @Test fun aCheckThatIsCancelledStopsReading() {
+        val file = archive(data("outspoken/"))
+        var reads = 0
+        val source = ZipImport.Source(file.name, file.length(), { file.inputStream() })
+        try {
+            ZipImport.inspect(source) { ++reads > 2 }
+            fail("expected the cancel")
+        } catch (e: ZipImport.Cancelled) { /* expected */ }
+        assertNull(ZipImport.inspect(source) { false }.refusal)
     }
 
     @Test fun everyWrapperImportsFlatFromFilesAndStreams() {
