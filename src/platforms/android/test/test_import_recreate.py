@@ -110,6 +110,13 @@ def debuggable():
     return any("DEBUGGABLE" in ln for ln in flags)
 
 
+def windows():
+    """How many windows the settings screen has: one, or two with a dialog up.
+    Read from the window manager, so it says the same of any build."""
+    out = adb("shell", "dumpsys", "window", "windows", check=False)
+    return sum(1 for ln in out.splitlines() if "Window{" in ln and ACT.replace("/.", "/" + PKG + ".") in ln and "mSurface" not in ln)
+
+
 def confirm_survives(tmp, night):
     """-> True when the question was asked again after the rebuild, with the
     outcome found once.  The app is stopped before anybody can answer."""
@@ -124,6 +131,7 @@ def confirm_survives(tmp, night):
         before = pid()
         time.sleep(2.0)
         first = adb("logcat", "-d", "-v", "brief")
+        print("     before the rebuild the screen has %d window(s)" % windows())
         asked_first = sum(1 for ln in first.splitlines() if "OutspokenImport" in ln and "asking about" in ln)
         if asked_first != 1:
             print("FAIL the question was asked %d time(s) before the rebuild; stopping the app" % asked_first)
@@ -134,6 +142,7 @@ def confirm_survives(tmp, night):
         log = adb("logcat", "-d", "-v", "brief")
         crashed = "not attached to window manager" in log or "FATAL EXCEPTION" in log
         asked = sum(1 for ln in log.splitlines() if "OutspokenImport" in ln and "asking about" in ln)
+        print("     after the rebuild the screen has %d window(s)" % windows())
         told = sum(1 for ln in log.splitlines() if "OutspokenImport" in ln and "plan for" in ln)
         ok = bool(before) and after == before and not crashed and asked == 2 and told == 1
         print("%-4s the question: process %s -> %s, %s, asked %d time(s), the outcome found %d time(s)" % (
