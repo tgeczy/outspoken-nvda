@@ -34,10 +34,10 @@ UninstallDisplayName=outSPOKEN SAPI {#AppVer}
 
 [Files]
 Source: "{#StageDir}\x86\outspoken_sapi.dll"; DestDir: "{app}\x86"
-Source: "{#StageDir}\x64\outspoken_sapi.dll"; DestDir: "{app}\x64"; Check: Is64BitInstallMode
+Source: "{#StageDir}\x64\outspoken_sapi.dll"; DestDir: "{app}\x64"; Flags: ignoreversion; Check: Is64BitInstallMode
 ; The native host that serves speech: the 64-bit one on a 64-bit Windows,
 ; the 32-bit one everywhere, and the DLL takes whichever is there.
-Source: "{#StageDir}\osp_host.exe"; DestDir: "{app}"; Check: Is64BitInstallMode
+Source: "{#StageDir}\osp_host.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
 Source: "{#StageDir}\osp_host_x86.exe"; DestDir: "{app}"
 Source: "{#StageDir}\osp_serve.py"; DestDir: "{app}"
 Source: "{#StageDir}\register.ps1"; DestDir: "{app}"
@@ -49,8 +49,12 @@ Source: "{#StageDir}\settings.cmd"; DestDir: "{app}"
 ; (outspoken-nvda#14).  Not the 32-bit one for everybody either: on 64-bit
 ; Windows that would start the 32-bit PowerShell, and a registration from
 ; there never reaches the 64-bit registry or the 64-bit regsvr32.
-Source: "{#StageDir}\outspoken_settings.exe"; DestDir: "{app}"; Check: Is64BitInstallMode
-Source: "{#StageDir}\x86\outspoken_settings.exe"; DestDir: "{app}"; Check: not Is64BitInstallMode
+; `ignoreversion` on everything that depends on the install mode: an upgrade
+; on 32-bit Windows finds the other width's file already there from 2.0.3,
+; and Setup keeps a file whose version number is the same -- which the 64-bit
+; and 32-bit Pythons' are.
+Source: "{#StageDir}\outspoken_settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: Is64BitInstallMode
+Source: "{#StageDir}\x86\outspoken_settings.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not Is64BitInstallMode
 ; The extractor the settings window's "Extract from image" runs.  build.ps1
 ; always staged it and nothing installed it, so the button said the
 ; extractor was not part of the installation (outspoken-nvda#7).
@@ -58,8 +62,8 @@ Source: "{#StageDir}\extract_rom.py"; DestDir: "{app}"
 Source: "{#StageDir}\synthDrivers\*"; DestDir: "{app}\synthDrivers"; Flags: recursesubdirs
 ; python.org's embeddable Python, which runs the extractor: the one this
 ; Windows can run, in the same folder either way (#14).
-Source: "{#StageDir}\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs; Check: Is64BitInstallMode
-Source: "{#StageDir}\python-x86\*"; DestDir: "{app}\python"; Flags: recursesubdirs; Check: not Is64BitInstallMode
+Source: "{#StageDir}\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs ignoreversion; Check: Is64BitInstallMode
+Source: "{#StageDir}\python-x86\*"; DestDir: "{app}\python"; Flags: recursesubdirs ignoreversion; Check: not Is64BitInstallMode
 
 [Dirs]
 ; The machine-wide settings file lives here, and every standard account

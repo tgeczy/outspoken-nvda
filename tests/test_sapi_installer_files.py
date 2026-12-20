@@ -40,6 +40,28 @@ SAPI = ROOT / "sapi"
 I386, AMD64 = 0x14C, 0x8664
 
 
+def _lines():
+    text = (SAPI / "installer.iss").read_text(encoding="utf-8-sig")
+    section = text.split("[Files]", 1)[1].split("\n[", 1)[0]
+    return [line for line in section.splitlines() if line.startswith("Source:")]
+
+
+def test_a_file_that_differs_by_width_is_replaced_whatever_its_version():
+    """An upgrade on 32-bit Windows.  2.0.3 put the 64-bit Python in
+    {app}\\python there, and Setup does not replace a file with one of the
+    same version number unless told to: the 64-bit and 32-bit builds of
+    Python 3.8.10 carry the same one, so python.exe and python38.dll stayed
+    64-bit beside a 32-bit vcruntime, and the extractor still could not
+    start.  (Found by review, with a probe installer over the real
+    python.org zips.)  Every entry that depends on the install mode says
+    `ignoreversion`."""
+    conditional = [line for line in _lines() if "Check:" in line]
+    assert len(conditional) >= 6
+    for line in conditional:
+        flags = re.search(r"Flags:\s*([^;]+)", line)
+        assert flags and "ignoreversion" in flags.group(1).split(), line
+
+
 def _files():
     """installer.iss's [Files], as (source relative to the stage, DestDir,
     check) -- check is "64", "32" or "" for everybody."""
