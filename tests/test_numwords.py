@@ -102,6 +102,41 @@ LEADING_ZEROS_ES = [
 ]
 
 
+#: A number that ends a sentence.  The pattern refused any number followed by
+#: a full stop, to keep "192.168.0.1" whole, so "It costs 1,234." fell back
+#: to its pieces -- "one,two hundred thirty four." -- and "It is 3.5." was not
+#: read as a number at all.  Only a stop with more of the token after it
+#: makes a number part of something else.  (Found and fixed in ssi263-speech,
+#: whose number module descends from this one.)
+SENTENCE_END = [
+    ("It costs 1,234.", "It costs one thousand two hundred thirty four."),
+    ("There are 1,234,567.", "There are one million two hundred thirty four "
+                             "thousand five hundred sixty seven."),
+    ("It is 3.5.", "It is three point five."),
+    ("You owe 1,234.50.",
+     "You owe one thousand two hundred thirty four point five zero."),
+    ("pi is 3.14...", "pi is three point one four..."),
+    ("-1,234.", "minus one thousand two hundred thirty four."),
+]
+#: ...and what it must still leave whole, with or without a stop after it.
+STILL_WHOLE = [
+    ("It is 25.", "It is twenty five."),
+    ("192.168.0.1", "192.168.0.1"),
+    ("192.168.0.1.", "192.168.0.1."),
+    ("v2.1.3.", "v2.1.3."),
+    ("0.7.3.", "0.7.3."),
+    ("1.5.6", "1.5.6"),
+    ("1.5x", "1.5x"),
+    ("3.5.x", "3.5.x"),
+    ("1,234.5.6", "one,234.5.6"),              # the reproduced quirk
+]
+
+
+@pytest.mark.parametrize("text,want", SENTENCE_END + STILL_WHOLE)
+def test_a_number_may_end_a_sentence(text, want):
+    assert numwords.normalise(text) == want
+
+
 @pytest.mark.parametrize("text,want", LEADING_ZEROS + NOT_LEADING_ZEROS)
 def test_leading_zeros_are_said(text, want):
     assert numwords.normalise(text) == want

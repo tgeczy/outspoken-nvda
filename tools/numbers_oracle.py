@@ -109,6 +109,13 @@ def corpus():
             ".5", "0.0", "1.23456789", "0.000001", "1.5x", "1..2", "1.5.",
             "1.999999999999999999999.2", "3.14159265358979323846264338"]
 
+    # A full stop after the number: the end of a sentence, or more of a
+    # token -- a letter, a digit, a MacRoman letter, another stop.
+    out += ["It costs 1,234.", "1,234,567.", "1,234,567.x", "1,234.5.",
+            "1,234.a", "1,234. a", "1,234.\xe9", "1,234.\xb0", "1.5.a",
+            "1.5. a", "1.5.\xe9", "3.14...", "3.14..5", "25.", "25.a",
+            "25.\xe9", "192.168.0.1.", "0.7.3.", "-1,234.", "1,234,567.89."]
+
     # Versions and addresses -- the repeating group the trailing lookahead
     # refuses.
     out += ["0.7.3", "1.2.3", "1.2.3.4", "10.20.30", "v0.7.3", "v2.1.3",

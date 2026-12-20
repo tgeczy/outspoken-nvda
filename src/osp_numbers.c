@@ -308,10 +308,17 @@ static size_t num_digit_run(const unsigned char *t, size_t n, size_t p)
     while (p < n && num_is_digit(t[p])) p++;
     return p;
 }
-/* (?![\w.]) */
+/* (?!\w) (?!\.\w)
+ *
+ * A full stop after a number is allowed when nothing of the token follows
+ * it: refusing every stop refused the one that ends a sentence, so "It costs
+ * 1,234." was read "one,two hundred thirty four." and "It is 3.5." was not
+ * read as a number at all.  numwords.py's pattern says why at more length. */
 static int num_after_ok(const unsigned char *t, size_t n, size_t p)
 {
-    return p >= n || !(num_is_word(t[p]) || t[p] == '.');
+    if (p >= n) return 1;
+    if (num_is_word(t[p])) return 0;
+    return !(t[p] == '.' && p + 1 < n && num_is_word(t[p + 1]));
 }
 static int num_suffix_at(const unsigned char *t, size_t n, size_t p)
 {
@@ -348,7 +355,7 @@ static int num_match_at(const unsigned char *t, size_t n, size_t p, NumMatch *m)
     m->kind = 2;
     m->whole_s = q;
 
-    /* (a)  \d{1,3}(?:,\d{3})+ (?:\.\d+)? (?![\w.]) */
+    /* (a)  \d{1,3}(?:,\d{3})+ (?:\.\d+)? (?!\w) (?!\.\w) */
     if (e1 - q <= 3 && e1 < n && t[e1] == ',') {
         size_t pos = e1, groups = 0;
         while (pos + 4 <= n && t[pos] == ',' && num_is_digit(t[pos + 1])
@@ -372,7 +379,7 @@ static int num_match_at(const unsigned char *t, size_t n, size_t p, NumMatch *m)
         }
     }
 
-    /* (b)  \d+ \. \d+ (?![\w.]) */
+    /* (b)  \d+ \. \d+ (?!\w) (?!\.\w) */
     if (e1 + 1 < n && t[e1] == '.' && num_is_digit(t[e1 + 1])) {
         size_t e2 = num_digit_run(t, n, e1 + 1);
         if (num_after_ok(t, n, e2)) {

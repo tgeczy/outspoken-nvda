@@ -221,11 +221,18 @@ def digits(s, lang="en"):
 #: hundred ninety two point one six eight.0.1" -- half converted, which is
 #: worse than either extreme.  A bare `.5` is deliberately not matched either,
 #: because it cannot be told apart from the end of a sentence.
+#:
+#: **A full stop after a number is allowed** -- `(?!\.\w)`, not `(?![\w.])`.
+#: Refusing every stop refused the one that ends a sentence: "It costs
+#: 1,234." fell through to its pieces and was read "one,two hundred thirty
+#: four.", and "It is 3.5." was not read as a number at all.  Only a stop
+#: with more of the token after it ("192.168.0.1", "1.5.6") makes the number
+#: part of something else.  `num_after_ok` in osp_numbers.c is the same test.
 _NUMBER = re.compile(r"""
     (?P<ord>  (?<![\w.])  \d+ (?:st|nd|rd|th)  \b )
-  | (?P<num>  (?<![\w.])  -? \d{1,3}(?:,\d{3})+ (?:\.\d+)? (?![\w.])
-            | (?<![\w.])  -? \d+  \.\d+                    (?![\w.])
-            | (?<![\w.])  -? \d+                           (?![\w])  (?!\.\d) )
+  | (?P<num>  (?<![\w.])  -? \d{1,3}(?:,\d{3})+ (?:\.\d+)? (?!\w) (?!\.\w)
+            | (?<![\w.])  -? \d+  \.\d+                    (?!\w) (?!\.\w)
+            | (?<![\w.])  -? \d+                           (?!\w) (?!\.\d) )
 """, re.VERBOSE | re.IGNORECASE)
 
 

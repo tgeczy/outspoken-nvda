@@ -52,12 +52,13 @@ def _literal_cases():
     dropped the zeros (outspoken-nvda#10)."""
     import test_numwords
     return ([(t, w, "en") for t, w in test_numwords.LEADING_ZEROS
-             + test_numwords.NOT_LEADING_ZEROS]
+             + test_numwords.NOT_LEADING_ZEROS + test_numwords.SENTENCE_END
+             + test_numwords.STILL_WHOLE]
             + [(t, w, "es") for t, w in test_numwords.LEADING_ZEROS_ES])
 
 
 @pytest.mark.parametrize("text,want,lang", _literal_cases())
-def test_leading_zeros_are_said(lib, text, want, lang):
+def test_the_host_says_the_literal_cases(lib, text, want, lang):
     assert numbers_oracle.host_normalise(lib, text, False, lang) == want
 
 
