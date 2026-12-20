@@ -234,6 +234,8 @@ def _install_fake_nvda():
         VoiceSetting = RateSetting = PitchSetting = _Setting
         VolumeSetting = InflectionSetting = _Setting
         def __init__(self): pass
+        #: NVDA registers every driver for the configuration save.
+        def _unregisterConfigSaveAction(self): pass
     class _Notifier(object):
         """Counts, and lets a test wait for the next notification.
 

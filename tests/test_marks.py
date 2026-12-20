@@ -76,7 +76,7 @@ class _Engine(object):
 def _bare(player=None):
     """A driver with only the parts the render loop and the feeder touch."""
     d = SynthDriver.__new__(SynthDriver)
-    d._queue = queue.Queue()
+    d._queue = outspoken.WorkQueue(d._cancelCount)
     d._audioQueue = queue.Queue()
     d._stopped = False
     d._cancels = 0
@@ -374,3 +374,52 @@ def test_the_drain_reports_whatever_a_silent_device_left_behind(monkeypatch):
     d._marksDrained()
     assert [i for _t, i in r.seen] == [6]
     assert d._fedBytes == 0 and d._playedBytes == 0 and not d._marks
+
+
+# -- a cancel in the instant after the worker takes an item ----------------
+
+def test_an_item_taken_just_before_a_cancel_is_not_spoken_after_it():
+    """The worker took a sequence from the queue and only then read the
+    cancel count (panthera-speech#51, the same class).  cancel() counts first
+    and empties the queue afterwards, so in between the worker could take a
+    line queued BEFORE the cancel and stamp it with the new count: the line
+    before was spoken after the interruption, in front of what the user had
+    asked for.  A queue whose get() has the key press land as soon as it has
+    returned an item."""
+    d = _bare()
+    d._engine = None
+    spoken = []
+    start = d._engineRef.speak_start
+    d._engineRef.speak_start = lambda prepared: (spoken.append(prepared), start(prepared))[1]
+    take = d._queue.get
+    state = {"armed": True}
+
+    def get(*a, **k):
+        item = take(*a, **k)
+        if state["armed"] and item is not None:
+            state["armed"] = False
+            d.cancel()                  # the key press lands here
+            d._queue.put(([("text", "the new line")], time.perf_counter()))
+            d._queue.put(None)
+        return item
+    d._queue.get = get
+    d._queue.put(([("text", "the line before"), ("index", 1)], time.perf_counter()))
+    d._render()
+    assert spoken == [b"the new line"]
+
+
+def test_terminate_takes_the_driver_off_the_configuration_save():
+    """NVDA registers every driver's saveSettings for the configuration save
+    and takes it away in Driver.terminate(), which this driver never called:
+    a synthesizer NVDA had switched away from stayed registered.  The
+    registration goes; nothing is saved from here, because when a profile
+    switches synthesizers the new profile is already the active one."""
+    d = _bare()
+    d._engine = None
+    d._worker = threading.Thread(target=lambda: None)
+    d._worker.start()
+    calls = []
+    d._unregisterConfigSaveAction = lambda: calls.append("unregister")
+    d.saveSettings = lambda: calls.append("save")
+    d.terminate()
+    assert calls == ["unregister"]

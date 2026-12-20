@@ -238,6 +238,45 @@ def _silence16(ms):
     return bytes(2 * int(OUT_RATE * max(0, int(ms)) / 1000))
 
 
+class WorkQueue(queue.Queue):
+    """The sequences waiting for the worker, and which cancel each came after.
+
+    A cancelled sequence is told from the next one by the cancel count: the
+    worker notes the count for the sequence it holds, and a count that has
+    moved means it was cancelled.  The worker used to take the sequence and
+    *then* read the count, and `cancel()` counts before it empties the queue,
+    so in between the worker could take a line queued BEFORE the cancel and
+    stamp it with the new count: the line before was spoken after the
+    interruption, in front of what the user had asked for.
+
+    So the two steps are one here.  `_get` runs with the queue's own lock held
+    and notes the count as the item leaves; `cancel` counts and empties under
+    the same lock.  Either the item left first, and carries the old count, or
+    the cancel came first, and the item was emptied out with the rest.  The
+    count is noted when an item is taken, never when it is queued, and work is
+    still discarded by draining.  Panthera's drivers have the same class
+    (panthera-speech#51).
+    """
+
+    def __init__(self, cancels):
+        queue.Queue.__init__(self)
+        self._cancels = cancels
+        #: The cancel count when the worker last took an item.  Only the
+        #: worker takes, so only the worker reads it.
+        self.taken = None
+
+    def _get(self):
+        self.taken = self._cancels()
+        return queue.Queue._get(self)
+
+    def cancel(self, count):
+        """Count the cancel, by calling `count`, and empty the queue.  Never
+        slow: anyone else holds the lock only while an item goes in or out."""
+        with self.mutex:
+            count()
+            self.queue.clear()
+
+
 class SynthDriver(SynthDriver):
     name = "outspoken"
     description = "MacinTalk (outSPOKEN, 1984)"
@@ -348,7 +387,7 @@ class SynthDriver(SynthDriver):
         self._cancels = 0
         self._nSpoken = self._nEmpty = 0
         self._lastReport = 0.0
-        self._queue = queue.Queue()
+        self._queue = WorkQueue(self._cancelCount)
         self._audioQueue = queue.Queue()
         self._player = self._makePlayer()
         #: Indexes are reported where their audio is heard, not where it was
@@ -551,13 +590,14 @@ class SynthDriver(SynthDriver):
         # Before draining, so a render in flight sees it as early as possible:
         # MacinTalk 3 takes the best part of a second over a long sentence,
         # and without this the whole of an abandoned utterance still arrives.
-        self._cancels += 1
-        for q in (self._queue, self._audioQueue):
-            while True:
-                try:
-                    q.get_nowait()
-                except queue.Empty:
-                    break
+        # Counted and emptied as one step -- see `WorkQueue` for the
+        # sequence that used to slip between the two.
+        self._queue.cancel(self._countCancel)
+        while True:
+            try:
+                self._audioQueue.get_nowait()
+            except queue.Empty:
+                break
         # Whatever marks were held belong to speech nobody will hear.
         self._resetMarks()
         # Read it once. The worker may close and clear it at any moment, and
@@ -593,6 +633,12 @@ class SynthDriver(SynthDriver):
                      "(player.stop %.0f ms)"
                      % ((now - t0) * 1000, (now - tStop) * 1000))
 
+    def _cancelCount(self):
+        return self._cancels
+
+    def _countCancel(self):
+        self._cancels += 1
+
     def pause(self, switch):
         try:
             self._player.pause(switch)
@@ -609,6 +655,18 @@ class SynthDriver(SynthDriver):
         including the end of it -- see `_run`.
         """
         self._stopped = True
+        # NVDA registered `saveSettings` for this instance, and only this
+        # takes it away before the object itself goes: without it a
+        # synthesizer NVDA had switched away from stayed registered for the
+        # configuration save.  Not `super().terminate()`: that saves first,
+        # and when a configuration profile switches synthesizers the new
+        # profile is already the active one, so the old profile's voice
+        # settings would be written into it.
+        try:
+            self._unregisterConfigSaveAction()
+        except Exception:
+            log.debugWarning("outSPOKEN: still registered for the "
+                             "configuration save", exc_info=True)
         self.cancel()
         self._queue.put(None)
         self._audioQueue.put(None)
@@ -960,7 +1018,10 @@ class SynthDriver(SynthDriver):
             #: it too: what follows the cancelled words was asked for with
             #: them, and speaking it after the user has moved on is the
             #: sentence from one message bleeding into the next.
-            gen0 = self._cancels
+            #:
+            #: As the queue noted it when the sequence left, not as it stands
+            #: by now: a cancel can land between those two (`WorkQueue`).
+            gen0 = self._queue.taken
             pending = True                   # a completion notice is owed
             eng = self._sync()
             if eng is None:
