@@ -1052,7 +1052,7 @@ class SynthDriver(SynthDriver):
                 if eng is not None:
                     self._speakItems(eng, items, indexes, queuedAt, gen0)
             except Exception:
-                log.error("outSPOKEN: speech failed", exc_info=True)
+                self._speechFailed()
             if self._stopped or self._cancels != gen0:
                 # Abandoned.  NVDA has moved on and is owed nothing; the
                 # indexes already collected go out as they always have, and
@@ -1070,6 +1070,24 @@ class SynthDriver(SynthDriver):
             del indexes[:]
             for index in rest:
                 self._putIndex(index)
+
+    def _speechFailed(self):
+        """Log a failed sequence.  Inside the `except`, for the traceback.
+
+        **Not once per line.**  A failed sequence completes at once, so a
+        say-all moves on at once, and a fault that repeats -- a host that
+        refuses every text -- would write a traceback per line as fast as
+        NVDA can send them.  The first is logged whole; the rest are counted
+        and said every few seconds."""
+        now = time.perf_counter()
+        self._failures = getattr(self, "_failures", 0) + 1
+        if now - getattr(self, "_lastFailure", -60.0) < 5.0:
+            return
+        self._lastFailure = now
+        count, self._failures = self._failures, 0
+        log.error("outSPOKEN: speech failed" if count == 1 else
+                  "outSPOKEN: speech failed, %d times since the last report"
+                  % count, exc_info=True)
 
     def _putIndex(self, index):
         """Queue an index for the feeder, and note that NVDA will hear it.

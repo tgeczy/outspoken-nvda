@@ -506,6 +506,29 @@ def test_a_failure_choosing_the_voice_does_not_end_the_worker():
                    ("done", None)], out
 
 
+def test_a_fault_that_repeats_is_not_logged_once_per_line(monkeypatch):
+    """A failed utterance completes at once, so say-all moves on at once: a
+    fault that repeats -- a host that refuses every text -- would write a
+    traceback per line as fast as NVDA can send them.  The first is logged
+    whole; the rest are counted and said every few seconds.  (Found by
+    review of the fix for #21.)"""
+    d = _bare()
+    d._engineRef.translate = _boom
+    logged = []
+    monkeypatch.setattr(outspoken.log, "error",
+                        lambda *a, **k: logged.append(a[0]), raising=False)
+    for n in range(40):
+        d._queue.put(([("text", "line"), ("index", n)], time.perf_counter()))
+    worker = threading.Thread(target=d._render)
+    worker.start()
+    time.sleep(0.5)
+    d._queue.put(None)
+    worker.join(timeout=2.0)
+    out = _shape(_drain(d._audioQueue))
+    assert _indexes(out) == list(range(40)), "every line still completes"
+    assert 1 <= len(logged) <= 2, logged
+
+
 def test_a_cancelled_sequence_reports_no_index_it_never_reached():
     """What the failure path must not turn into: after a cancel, the indexes
     of the part that was never reached are not NVDA's to hear about -- it

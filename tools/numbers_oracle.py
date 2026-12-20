@@ -170,7 +170,8 @@ def corpus():
 
     # A five-thousand-digit run: every digit of it either way, "large
     # number" as an ordinal, and never a crash.
-    out += ["9" * 5000, "9" * 5000 + "th", "1" * 5000 + ".5"]
+    out += ["9" * 5000, "9" * 5000 + "th", "1" * 5000 + ".5",
+            "0" * 4400 + "1st", "0" * 4400 + "9" * 19 + "th", "0" * 4400 + "7"]
     # A tracking number, and the same past the scale names with a sign, a
     # fraction, grouping and leading zeros.
     out += ["track 9400111899223197428490", "-" + "1" * 19, "1" * 19 + ".50",

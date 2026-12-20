@@ -235,6 +235,14 @@ def test_scale_names_end_at_quadrillion():
     assert numwords.ordinal(10 ** 18) == "large number"
 
 
+def test_an_ordinal_behind_thousands_of_zeros_does_not_raise():
+    """The same refusal by another door: the size is decided with the leading
+    zeros taken off, and `int()` was then handed all of them.  Python 3.11
+    and later raise past 4300 digits; the host has always said "first"."""
+    assert numwords.normalise("0" * 4400 + "1st") == "first"
+    assert numwords.normalise("0" * 4400 + "22nd", lang="es") == "veintidós"
+
+
 def test_a_five_thousand_digit_run_does_not_raise():
     """Python refuses `int()` past 4300 digits, so the size decision is made
     on the string.  Before it was, a long enough digit run in any text NVDA

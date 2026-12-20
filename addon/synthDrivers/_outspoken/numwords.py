@@ -271,6 +271,9 @@ def normalise(text, spell_out=False, lang="en"):
             head = mo.group("ord")[:-2]
             if big(head):
                 return large
+            # Without its leading zeros: `big` took them off to decide, and
+            # `int()` refuses a run past 4300 digits whatever they are.
+            head = head.lstrip("0") or "0"
             if lang == "es":
                 return cardinal(int(head), lang)
             return ordinal(int(head))

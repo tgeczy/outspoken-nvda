@@ -25,9 +25,9 @@
  * The scanner is `_NUMBER` from the Python, written out by hand:
  *
  *     (?P<ord>  (?<![\w.])  \d+ (?:st|nd|rd|th)  \b )
- *   | (?P<num>  (?<![\w.])  -? \d{1,3}(?:,\d{3})+ (?:\.\d+)? (?![\w.])
- *             | (?<![\w.])  -? \d+  \.\d+                    (?![\w.])
- *             | (?<![\w.])  -? \d+                           (?![\w])  (?!\.\d) )
+ *   | (?P<num>  (?<![\w.])  -? \d{1,3}(?:,\d{3})+ (?:\.\d+)? (?!\w) (?!\.\w)
+ *             | (?<![\w.])  -? \d+  \.\d+                    (?!\w) (?!\.\w)
+ *             | (?<![\w.])  -? \d+                           (?!\w) (?!\.\d) )
  *
  * with IGNORECASE.  Alternatives are tried in that order at each position and
  * the first to match wins, as in `re`; the only backtracking that can change
