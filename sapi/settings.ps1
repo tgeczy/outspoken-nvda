@@ -564,11 +564,17 @@ function Confirm-SharedLogging {
 # and its UAC prompt -- are still the things that ask; pressing the button
 # is the consent to look, and nothing here runs on its own.
 #
-# PowerShell 2.0 throughout, like the rest of this file: the JSON is read
-# with regular expressions because ConvertFrom-Json is 3.0, and the fetch is
-# WebClient because Invoke-WebRequest is too.  On a stock Windows 7 whose
-# .NET cannot speak TLS 1.2 the check fails with words rather than silence,
-# which is the honest best available there.
+# PowerShell 2.0 throughout, like the rest of this file.  The fetch is
+# WebClient because Invoke-WebRequest is 3.0, and the JSON is read by .NET's
+# own JavaScriptSerializer because ConvertFrom-Json is 3.0 too: it is in
+# System.Web.Extensions, which .NET 3.5 has, and Windows 7 has .NET 3.5.
+# **For a while this said one thing and did the other**: the check called
+# ConvertFrom-Json, so under PowerShell 2.0 it failed every time with "the
+# term 'ConvertFrom-Json' is not recognized" -- on the very machines this
+# dialect is kept for (outspoken-nvda#15).  tests/test_ps2_dialect.py now
+# refuses the 3.0 cmdlets by name.  On a stock Windows 7 whose .NET cannot
+# speak TLS 1.2 the check still fails with words rather than silence, which
+# is the honest best available there.
 function Get-InstalledSapiVersion {
     foreach ($path in @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D6071E1-B142-4F49-8C5C-97C661EA748B}_is1',
@@ -599,54 +605,78 @@ function Compare-Versions([string]$a, [string]$b) {
     0
 }
 
+# A value out of what JavaScriptSerializer hands back: an object is a
+# Dictionary there, and asking one for a key it does not hold is an error,
+# not $null.
+function Get-JsonValue($object, [string]$key) {
+    if (($object -is [Collections.IDictionary]) -and $object.ContainsKey($key)) { return $object[$key] }
+    $null
+}
+
+# GitHub's list of releases, parsed.  Parsed and not pattern-matched as
+# text: the first `-setup.exe` in the text is whichever release GitHub
+# listed first -- or a line of somebody's release notes -- and need not be
+# the newest installer.  The comma keeps the array one object on the way
+# out; without it a single release would arrive as itself and an empty list
+# as nothing.
+function ConvertFrom-ReleaseJson([string]$json) {
+    [void][Reflection.Assembly]::LoadWithPartialName('System.Web.Extensions')
+    $reader = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    # Twenty releases with their notes are well past the 2 MB default on a
+    # bad day, and the failure would be "could not check" for everybody.
+    $reader.MaxJsonLength = [int]::MaxValue
+    ,@($reader.DeserializeObject($json))
+}
+
+# **The version comes from the installer's own filename, not from the release
+# tag, and the recent releases are walked rather than just the latest one.**
+#
+# Only one release can be GitHub's "latest", and a release carries assets for
+# things that do not move together -- this installer, the add-on, the APK, the
+# Linux tarballs.  Reading the tag meant a release whose tag was newer than its
+# installer announced an update that was not there: run it and the same version
+# installs again, and it is offered again next time, because what is installed
+# never catches up with a tag.  The old answer was to leave an Android-only
+# release unmarked, which left the newest release findable only by knowing it
+# was there.
+#
+# So `outspoken-sapi-2.0.1-setup.exe` says 2.0.1 wherever it hangs, and the
+# newest such installer across the releases wins.
+#
+# -> @(version, download address), or $null when no published release has one.
+function Find-NewestInstaller([string]$json) {
+    $newest = $null; $asset = $null
+    foreach ($release in (ConvertFrom-ReleaseJson $json)) {
+        # A draft under test must never advertise itself to everybody.
+        if ((Get-JsonValue $release 'draft') -or (Get-JsonValue $release 'prerelease')) { continue }
+        foreach ($a in @(Get-JsonValue $release 'assets')) {
+            $name = [string](Get-JsonValue $a 'name')
+            if ($name -notmatch '^outspoken-sapi-\d[\d.]*(-r\d+)?-setup\.exe$') { continue }
+            $found = [regex]::Match($name, '\d+(\.\d+)*')
+            if (-not $found.Success) { continue }
+            if (-not $newest -or (Compare-Versions $found.Value $newest) -gt 0) {
+                $newest = $found.Value; $asset = [string](Get-JsonValue $a 'browser_download_url')
+            }
+            break
+        }
+    }
+    if (-not $newest) { return $null }
+    ,@($newest, $asset)
+}
+
 $updates.Add_Click({
     $status.Text = 'Checking for updates...'
     $form.Refresh()
     # GitHub is TLS 1.2 or nothing; older .NET defaults to less.  Additive,
     # and forgiven where the enum does not exist.
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}
-    # **The version comes from the installer's own filename, not from the release
-    # tag, and the recent releases are walked rather than just the latest one.**
-    #
-    # Only one release can be GitHub's "latest", and a release carries assets for
-    # things that do not move together -- this installer, the add-on, the APK, the
-    # Linux tarballs.  Reading the tag meant a release whose tag was newer than its
-    # installer announced an update that was not there: run it and the same version
-    # installs again, and it is offered again next time, because what is installed
-    # never catches up with a tag.  The old answer was to leave an Android-only
-    # release unmarked, which left the newest release findable only by knowing it
-    # was there.
-    #
-    # So `outspoken-sapi-2.0.1-setup.exe` says 2.0.1 wherever it hangs, and the
-    # newest such installer across the releases wins.  The JSON is parsed rather
-    # than pattern-matched as text, because the first `-setup.exe` in the text is
-    # whichever release GitHub listed first and need not be the newest installer --
-    # nor even this project's.
     $newest = $null; $asset = $null; $problem = $null
     try {
         $wc = New-Object Net.WebClient
         $wc.Headers.Add('User-Agent','outspoken-sapi-settings')
         $json = $wc.DownloadString('https://api.github.com/repos/tgeczy/outspoken-nvda/releases?per_page=20')
-        # Assigned before the loop on purpose.  PowerShell 5.1's ConvertFrom-Json
-        # hands a JSON array down the pipeline as ONE object, so
-        # `foreach ($r in @($json | ConvertFrom-Json))` runs once with $r set to the
-        # whole array -- and `$r.draft` is then an array of booleans, which is
-        # truthy, so every release was skipped and no installer was ever found.
-        # Assigning first collects it as a real array that foreach enumerates.
-        $releases = $json | ConvertFrom-Json
-        foreach ($release in $releases) {
-            # A draft under test must never advertise itself to everybody.
-            if ($release.draft -or $release.prerelease) { continue }
-            foreach ($a in @($release.assets)) {
-                if ($a.name -notmatch '^outspoken-sapi-\d[\d.]*(-r\d+)?-setup\.exe$') { continue }
-                $found = [regex]::Match($a.name, '\d+(\.\d+)*')
-                if (-not $found.Success) { continue }
-                if (-not $newest -or (Compare-Versions $found.Value $newest) -gt 0) {
-                    $newest = $found.Value; $asset = $a.browser_download_url
-                }
-                break
-            }
-        }
+        $found = Find-NewestInstaller $json
+        if ($found) { $newest = $found[0]; $asset = $found[1] }
     } catch { $problem = $_.Exception.Message }
     $status.Text = ''
     if ($problem -or (-not $newest)) {
