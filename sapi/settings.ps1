@@ -93,6 +93,7 @@ function Move-SettingsOutOfRegistry {
     try {
         $held = @($key.GetValueNames())
         $table = Read-SettingsFile $userSettingsFile
+        if ($null -eq $table) { return }             # unreadable: the registry keeps them for next time
         $present = @{}; foreach ($entry in $table) { $present[$entry.Name] = $true }
         foreach ($name in $SettingNames) {
             if (-not ($held -contains $name)) { continue }
