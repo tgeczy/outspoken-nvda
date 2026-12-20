@@ -37,6 +37,86 @@ class ZipImportTest {
     private fun sources(file: File) = listOf(ZipImport.source(file),
         ZipImport.Source(file.name, file.length(), { file.inputStream() }))
 
+    /** A zip whose names are written in `charset` with no UTF-8 flag on
+     * them, which is what an older Windows or DOS tool makes, and 7-Zip by
+     * default. */
+    private fun archiveIn(charset: java.nio.charset.Charset, entries: Map<String, ByteArray>): File =
+        temp.newFile().also { file ->
+            ZipOutputStream(file.outputStream(), charset).use { zip ->
+                for ((name, bytes) in entries) {
+                    zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+                }
+            }
+        }
+
+    /** outspoken-nvda#20 (ssi263-speech#54 and panthera-speech#42, the same
+     * class).  The check read a name without the UTF-8 flag as Latin-1; the
+     * extraction, and the check of a source that cannot be seeked, read it
+     * as UTF-8 and threw on the first byte that is not: one stray readme with
+     * an accent in its name refused the whole zip -- after OK had been
+     * pressed, when the source was a file. */
+    @Test fun aZipWithANameInADosCodePageImports() {
+        val entries = linkedMapOf(
+            "outspoken/L\u00e9ame.txt" to "lee esto".toByteArray(),
+            "outspoken/macintalk3/ttvi_10.bin" to byteArrayOf(1),
+            "outspoken/macintalk3/ttvi_8.bin" to byteArrayOf(2),
+            "outspoken/macintalk3/ttvi_9.bin" to byteArrayOf(3),
+            "outspoken/macintalk3/L\u00c9EME.TXT" to byteArrayOf(4),
+            "outspoken/f\u00fcr.txt" to byteArrayOf(5))
+        for (charset in listOf("IBM437", "IBM850", "windows-1252")) {
+            val file = archiveIn(java.nio.charset.Charset.forName(charset), entries)
+            for (source in sources(file)) {
+                val plan = ZipImport.inspect(source)
+                assertNull("$charset: ${plan.refusal}", plan.refusal)
+                assertEquals(charset, listOf("macintalk3"), plan.units)
+                val root = temp.newFolder()
+                assertEquals(charset, listOf("macintalk3"),
+                    ZipImport.extract(source, plan, root, { _, _ -> }, { false }))
+                assertArrayEquals(byteArrayOf(1), File(root, "macintalk3/ttvi_10.bin").readBytes())
+                assertArrayEquals(byteArrayOf(3), File(root, "macintalk3/ttvi_9.bin").readBytes())
+                // The readme inside the engine folder lands too, under
+                // whatever its bytes read as: four files, none lost.
+                assertEquals(charset, 4, File(root, "macintalk3").list()!!.size)
+            }
+        }
+    }
+
+    /** macOS's Archive Utility writes UTF-8 names and sets no flag.  The
+     * check read the wrapper folder's name one way and the extraction
+     * another, so no file matched the plan and the import failed as
+     * "incomplete".  Both now read a name by the same rule. */
+    @Test fun aMacZipWithAnAccentedWrapperFolderImports() {
+        val wrapper = "M\u00fasica y voz/outspoken/"
+        // UTF-8 bytes, no flag: written as the Latin-1 reading of those bytes.
+        val asMacWritesIt = data(wrapper).mapKeys { (name, _) ->
+            String(name.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1) }
+        val file = archiveIn(Charsets.ISO_8859_1, asMacWritesIt)
+        for (source in sources(file)) {
+            val plan = ZipImport.inspect(source)
+            assertNull(plan.refusal, plan.refusal)
+            assertEquals(listOf("macintalk2", "macintalkpro", "voices"), plan.units)
+            val root = temp.newFolder()
+            assertEquals(listOf("macintalk2", "macintalkpro", "voices"),
+                ZipImport.extract(source, plan, root, { _, _ -> }, { false }))
+            for ((name, bytes) in data(""))
+                assertArrayEquals(name, bytes, File(root, name).readBytes())
+        }
+    }
+
+    /** ...and a zip that does set the flag is read as UTF-8, as before. */
+    @Test fun aFlaggedZipWithAnAccentedWrapperFolderStillImports() {
+        val file = archive(data("M\u00fasica y voz/outspoken/"))
+        for (source in sources(file)) {
+            val plan = ZipImport.inspect(source)
+            assertNull(plan.refusal, plan.refusal)
+            val root = temp.newFolder()
+            ZipImport.extract(source, plan, root, { _, _ -> }, { false })
+            for ((name, bytes) in data(""))
+                assertArrayEquals(name, bytes, File(root, name).readBytes())
+        }
+    }
+
+
     @Test fun everyWrapperImportsFlatFromFilesAndStreams() {
         for (prefix in listOf("", "outspoken/", "OUTSPOKEN/", "outspoken-data/",
                 "outspoken-data/outspoken/", "macintalk/outspoken/", "My Backup/outspoken/")) {
@@ -136,7 +216,7 @@ class ZipImportTest {
         val plan = ZipImport.inspect(ZipImport.source(file))
         var polls = 0
         try {
-            ZipImport.extract(ZipImport.source(file), plan, root, { _, _ -> }) { ++polls > 2 }
+            ZipImport.extract(ZipImport.source(file), plan, root, { _, _ -> }, { ++polls > 2 })
             fail("expected the cancel")
         } catch (e: ZipImport.Cancelled) { /* expected */ }
         assertEquals(emptyList<String>(), root.list()!!.toList())

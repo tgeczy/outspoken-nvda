@@ -48,6 +48,22 @@ import java.util.zip.ZipInputStream
 object ZipImport {
     const val IMPORTING = ".importing"
 
+    /** How a name without the zip's UTF-8 flag is read: Latin-1, which takes
+     * every byte (outspoken-nvda#20; ssi263-speech#54 and panthera-speech#42,
+     * the same class).  An older Windows or DOS tool -- or 7-Zip by default --
+     * writes a non-ASCII name in a DOS code page without the flag, and the
+     * one-argument ZipInputStream reads every name as UTF-8 and throws on the
+     * first byte that is not: the check of a source that cannot be seeked
+     * refused the whole zip, and the extraction failed after OK had been
+     * pressed, though the seekable check -- which always read names this way
+     * -- had passed it.  One stray readme was enough.  And a Mac zip, UTF-8
+     * with no flag, was read one way by the check and another by the
+     * extraction, so a wrapper folder with an accent in its name matched
+     * nothing and the import failed as "incomplete".  One rule for both now;
+     * a flagged name is UTF-8 as before, and an engine folder is known by
+     * what is in it, never by such a name. */
+    private val NAMES = Charsets.ISO_8859_1
+
     /** The engine folders as the desktop extractor names them, and what is
      * in each that says so. */
     val ENGINE_FOLDERS = mapOf(
@@ -299,7 +315,7 @@ object ZipImport {
             val commentLength = cd.u16(at + 32)
             var offset = cd.u32(at + 42)
             val nameBytes = ByteArray(nameLength).also { cd.position(at + 46); cd.get(it) }
-            val name = String(nameBytes, if (flags and 0x800 != 0) Charsets.UTF_8 else Charsets.ISO_8859_1)
+            val name = String(nameBytes, if (flags and 0x800 != 0) Charsets.UTF_8 else NAMES)
             var extraAt = at + 46 + nameLength
             val extraEnd = extraAt + extraLength
             while (extraAt + 4 <= extraEnd) {
@@ -365,7 +381,7 @@ object ZipImport {
 
     private fun inspectStreamed(source: Source): Plan = try {
         val entries = ArrayList<Entry>()
-        ZipInputStream(BufferedInputStream(source.open(), 1 shl 16)).use { zip ->
+        ZipInputStream(BufferedInputStream(source.open(), 1 shl 16), NAMES).use { zip ->
             val buffer = ByteArray(1 shl 16)
             while (true) {
                 val e = zip.nextEntry ?: break
@@ -407,7 +423,7 @@ object ZipImport {
         for ((_, dir) in targets) if (dir.exists()) dir.deleteRecursively()
         val counting = CountingInputStream(source.open())
         try {
-            ZipInputStream(BufferedInputStream(counting, 1 shl 16)).use { zip ->
+            ZipInputStream(BufferedInputStream(counting, 1 shl 16), NAMES).use { zip ->
                 val buffer = ByteArray(1 shl 16)
                 while (true) {
                     val e = zip.nextEntry ?: break
@@ -433,9 +449,11 @@ object ZipImport {
             // Everything is on disk. Now, and only now, the swap, in the
             // order the plan named them.
             val done = ArrayList<String>()
+            for (found in plan.found)
+                if (!targets.first { it.first === found }.second.isDirectory)
+                    throw IOException("the import of ${found.unit} is incomplete")
             for (found in plan.found) {
                 val dir = targets.first { it.first === found }.second
-                if (!dir.isDirectory) throw IOException("the import of ${found.unit} is incomplete")
                 val live = File(root, found.unit)
                 if (found.unit == VOICES && live.isDirectory) {
                     // Merged: each voice folder replaces its namesake and
