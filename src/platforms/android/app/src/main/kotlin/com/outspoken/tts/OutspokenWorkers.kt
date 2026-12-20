@@ -110,13 +110,21 @@ internal object OutspokenWorkers {
             // started now would open the old folder, or half of it.
             check(gate.await(30_000)) { "Engine data is being replaced" }
             val current = synchronized(lock) {
+                // **Again, under the lock**, so that deciding and binding are
+                // one step.  Waiting at the gate and then binding left a gap:
+                // a swap could begin in it, find no worker registered to
+                // retire, and go ahead while this thread bound one.  Now
+                // either this worker is registered before the swap looks --
+                // and is retired by it -- or the gate is seen shut here and
+                // nothing is bound.
+                if (gate.shut) return@synchronized null
                 connection ?: Connection(ctx).also { made ->
                     made.bound = ctx.bindService(Intent(ctx, OutspokenWorkerService::class.java),
                                                  made, Context.BIND_AUTO_CREATE)
                     check(made.bound) { "Engine binding failed" }
                     connection = made
                 }
-            }
+            } ?: continue
             if (!current.ready.await(30, TimeUnit.SECONDS)) {
                 synchronized(lock) { current.retire() }
                 error("Engine connection timed out")

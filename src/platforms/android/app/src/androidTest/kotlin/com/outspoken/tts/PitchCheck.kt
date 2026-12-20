@@ -39,6 +39,7 @@ class PitchCheck : Instrumentation() {
     private var report = false
     private var voiceName: String? = null
     private var removeUnit: String? = null
+    private var gate = false
     private var restoreAfter: (() -> Unit)? = null
 
     override fun onCreate(arguments: Bundle?) {
@@ -46,16 +47,60 @@ class PitchCheck : Instrumentation() {
         report = arguments?.getString("report") == "true"
         voiceName = arguments?.getString("voice")
         removeUnit = arguments?.getString("removeUnit")
+        gate = arguments?.getString("gate") == "true"
         super.onCreate(arguments); start()
     }
 
     override fun onStart() {
         if (report) { reportState(); return }
         if (pitch) { checkPitch(); return }
+        if (gate) { checkGate(); return }
         removeUnit?.let { checkRemoval(it); return }
         val results = Bundle()
         results.putString("usage", "pass -e pitch true, or -e report true")
         finish(Activity.RESULT_CANCELED, results)
+    }
+
+    /** No worker starts while engine data is being replaced: the real
+     * OutspokenWorkers.get against the real whileStopped.  The worker that
+     * is running is stopped; one asked for meanwhile is not started until
+     * the block returns, and is then a new process.  Changes nothing on the
+     * device.
+     *
+     *   adb shell am instrument -w -e gate true \
+     *       com.outspoken.tts.test/com.outspoken.tts.PitchCheck
+     */
+    private fun checkGate() {
+        val results = Bundle()
+        try {
+            val ctx = targetContext
+            val before = OutspokenWorkers.get(ctx)
+            check(before.asBinder().isBinderAlive)
+            val inside = CountDownLatch(1)
+            val leave = CountDownLatch(1)
+            val holder = Thread { OutspokenWorkers.whileStopped { inside.countDown(); leave.await(20, TimeUnit.SECONDS) } }
+            holder.start()
+            check(inside.await(15, TimeUnit.SECONDS)) { "the swap never began" }
+            check(!before.asBinder().isBinderAlive) { "the worker was still alive inside the swap" }
+            var got: IOutspokenWorker? = null
+            var failed: Throwable? = null
+            val done = CountDownLatch(1)
+            Thread {
+                try { got = OutspokenWorkers.get(ctx) } catch (e: Throwable) { failed = e }
+                done.countDown()
+            }.start()
+            check(!done.await(1500, TimeUnit.MILLISECONDS)) { "a worker started while engine data was being replaced" }
+            leave.countDown()
+            check(done.await(45, TimeUnit.SECONDS)) { "no worker came after the swap" }
+            failed?.let { throw it }
+            check(got!!.asBinder().isBinderAlive && got!!.asBinder() !== before.asBinder()) { "not a new worker" }
+            holder.join(5000)
+            results.putString("gate", "PASS no worker starts during a swap")
+            finish(Activity.RESULT_OK, results)
+        } catch (e: Throwable) {
+            results.putString("gate", "FAIL: " + Log.getStackTraceString(e))
+            finish(Activity.RESULT_CANCELED, results)
+        }
     }
 
     /** Read-only: what is on this device, which the pitch check needs to exist. */

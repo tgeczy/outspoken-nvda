@@ -155,6 +155,30 @@ class ZipImportTest {
         assertEquals(0, swaps)
     }
 
+    /** A zip whose second folder turns out incomplete replaces nothing:
+     * every folder of the plan is known to be there before the first is
+     * touched, and the swap is not begun. */
+    @Test fun nothingIsReplacedUnlessEveryFolderInThePlanArrived() {
+        val whole = archive(data("outspoken/"))
+        val plan = ZipImport.inspect(ZipImport.source(whole))
+        assertEquals(listOf("macintalk2", "macintalkpro", "voices"), plan.units)
+        // The same plan, read from a zip that has lost MacinTalk Pro since.
+        val cut = archive(data("outspoken/").filterKeys { !it.contains("/macintalkpro/") })
+        val root = temp.newFolder()
+        val old = File(root, "macintalk2/stale.bin").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(6)) }
+        var swaps = 0
+        try {
+            ZipImport.extract(ZipImport.Source(cut.name, cut.length(), { cut.inputStream() }), plan, root,
+                { _, _ -> }, { false }) { swap -> swaps++; swap() }
+            fail("an import with a folder missing reported success")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message, e.message!!.contains("macintalkpro"))
+        }
+        assertEquals(0, swaps)
+        assertTrue("MacinTalk 2 was replaced before MacinTalk Pro was found missing", old.exists())
+        assertEquals(listOf("macintalk2"), root.list()!!.toList())
+    }
+
     /** The trap in a parameter that is a function taking a function: a
      * caller that forgets to run what it is handed would import nothing and
      * be told it had.  It is told otherwise. */

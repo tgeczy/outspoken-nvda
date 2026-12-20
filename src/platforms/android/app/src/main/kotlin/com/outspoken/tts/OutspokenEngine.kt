@@ -425,7 +425,17 @@ object OutspokenEngine {
                         continue
                     }
                     try {
-                        moveMerged(root, name, into) { d, t -> progress?.invoke(name, d, t) }
+                        // With the worker stopped, and none able to start
+                        // until the folder is in place.  The move replaces
+                        // files under protected storage and removes the copy
+                        // they came from, and either may be what the worker
+                        // has open: it did so without a word, as the zip
+                        // import used to.  The data is a megabyte or two, so
+                        // speech waits a moment; Panthera, whose Alex is 670
+                        // MB, stops its worker for the last step alone.
+                        OutspokenWorkers.whileStopped {
+                            moveMerged(root, name, into) { d, t -> progress?.invoke(name, d, t) }
+                        }
                         moved.add(name)
                         Log.i("OutspokenEngine", "moved $name (${ZipImport.sizeText(bytes)}) from $root " +
                             "into protected storage")

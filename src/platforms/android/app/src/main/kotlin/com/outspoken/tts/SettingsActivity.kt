@@ -296,6 +296,12 @@ class SettingsActivity : Activity() {
      * behaviour here).  The screen in front asks again. */
     private fun checkDone(check: ImportCheck) {
         if (isFinishing || isDestroyed || importCheck !== check) return
+        // Only the screen holding the check.  The outcome is posted to the
+        // main thread, and by the time it runs this screen may have paused,
+        // or another may have taken the check: it would then put up a
+        // second question nobody tracks, whose Cancel ends the check under
+        // the real one.
+        if (check.listener !== checkListener) return
         val plan = check.plan ?: return
         if (confirmDialog?.isShowing == true) return
         checkingDialog?.dismiss(); checkingDialog = null
