@@ -26,8 +26,9 @@ rebuild too.  A tiny zip that *could* be imported -- one voice folder named
 ZzOutspokenProbe holding one byte -- is started the same way; a release build
 asks "Import engine data?" and waits.  Dark mode is switched while it waits,
 and the rebuilt screen must ask again, with the outcome still found only
-once.  Nobody answers: the app is stopped, so nothing is imported.  **Do not
-press OK on the phone while it runs.**  It runs only against a release build
+once.  Nobody answers: the app is stopped, so nothing is imported -- and the
+zip is made so that an OK pressed by accident imports nothing either (see
+probe_zip).  It runs only against a release build
 that has just passed the first half -- a debug build imports from adb without
 asking, and so does any build from before the fix.
 
@@ -85,9 +86,23 @@ def slow_zip(path, entries):
 
 
 def probe_zip(path):
-    import zipfile
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
-        z.writestr("outspoken/voices/ZzOutspokenProbe/probe.bin", b"\0")
+    """A zip the check accepts and the import cannot use, so that even an OK
+    pressed by accident changes nothing.  Its directory names one voice
+    folder, which is what the check reads from a file; the entry's own
+    header, which is what the import reads front to back, names it
+    somewhere else -- so the import finds nothing for its plan and fails as
+    incomplete, with nothing replaced."""
+    listed = b"outspoken/voices/ZzOutspokenProbe/probe.bin"
+    stored = b"zutspoken/voices/ZzOutspokenProbe/probe.bin"
+    data = b"\0"
+    crc = zlib.crc32(data)
+    local = struct.pack("<IHHHHHIIIHH", 0x04034b50, 20, 0, 0, 0, 0x21, crc, len(data), len(data),
+                        len(stored), 0) + stored + data
+    central = struct.pack("<IHHHHHHIIIHHHHHII", 0x02014b50, 20, 20, 0, 0, 0, 0x21, crc, len(data),
+                          len(data), len(listed), 0, 0, 0, 0, 0, 0) + listed
+    eocd = struct.pack("<IHHHHIIH", 0x06054b50, 0, 0, 1, 1, len(central), len(local), 0)
+    with open(path, "wb") as f:
+        f.write(local); f.write(central); f.write(eocd)
 
 
 def debuggable():
