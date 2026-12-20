@@ -43,9 +43,21 @@ if ($LASTEXITCODE) { throw "the SAPI engine garbles its host's command line" }
 # The console-free way into the settings dialog: a GUI-subsystem launcher,
 # so no console ever flashes and steals focus.  settings.cmd stays for
 # anyone at a command line.
-$launcherCl = Join-Path $msvc.FullName "bin\Hostx64\x64\cl.exe"
-& $launcherCl /nologo /O2 /MT /W3 "/I$($msvc.FullName)\include" "/I$($sdk.FullName)\ucrt" "/I$($sdk.FullName)\um" "/I$($sdk.FullName)\shared" (Join-Path $PSScriptRoot "settings_launcher.c") "/Fe$stage\outspoken_settings.exe" "/Fo$stage\" /link /SUBSYSTEM:WINDOWS "/LIBPATH:$($msvc.FullName)\lib\x64" "/LIBPATH:$($sdk.Parent.Parent.FullName)\Lib\$($sdk.Name)\ucrt\x64" "/LIBPATH:$($sdk.Parent.Parent.FullName)\Lib\$($sdk.Name)\um\x64" user32.lib kernel32.lib
-if ($LASTEXITCODE) { throw "settings launcher build failed ($LASTEXITCODE)" }
+#
+# **In both widths, and the installer puts down the one that matches the
+# Windows it lands on** (outspoken-nvda#14).  It was x64 alone, installed
+# for everybody, so on 32-bit Windows -- which the installer allows, and
+# installs the 32-bit host for -- the Start-menu entry and "Open settings"
+# failed with "not a valid Win32 application".  One x86 launcher for
+# everybody is not the answer either: on 64-bit Windows it would start the
+# 32-bit PowerShell, whose System32 is SysWOW64 and whose HKLM\SOFTWARE is
+# Wow6432Node, and a registration from there never reaches the 64-bit half.
+foreach ($arch in "x64","x86") {
+  $launcherCl = Join-Path $msvc.FullName "bin\Hostx64\$arch\cl.exe"
+  $launcherOut = if ($arch -eq "x64") { $stage } else { Join-Path $stage "x86" }
+  & $launcherCl /nologo /O2 /MT /W3 "/I$($msvc.FullName)\include" "/I$($sdk.FullName)\ucrt" "/I$($sdk.FullName)\um" "/I$($sdk.FullName)\shared" (Join-Path $PSScriptRoot "settings_launcher.c") "/Fe$launcherOut\outspoken_settings.exe" "/Fo$launcherOut\" /link /SUBSYSTEM:WINDOWS "/LIBPATH:$($msvc.FullName)\lib\$arch" "/LIBPATH:$($sdk.Parent.Parent.FullName)\Lib\$($sdk.Name)\ucrt\$arch" "/LIBPATH:$($sdk.Parent.Parent.FullName)\Lib\$($sdk.Name)\um\$arch" user32.lib kernel32.lib
+  if ($LASTEXITCODE) { throw "$arch settings launcher build failed ($LASTEXITCODE)" }
+}
 Set-Content -Encoding ASCII (Join-Path $stage "settings.cmd") '@echo off
 powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0settings.ps1"'
 
@@ -110,16 +122,21 @@ Get-ChildItem -Recurse (Join-Path $drv "_outspoken") -Directory -Filter "__pycac
 # an interpreter version changes, and one identical bundle everywhere beats
 # a newer interpreter that quietly excludes the machines these voices were
 # revived for.
-$py = Join-Path $stage "python"
-if (!(Test-Path (Join-Path $py "python38.dll"))) {
-  if (Test-Path $py) { Remove-Item -Recurse -Force $py }
-  $pyzip = Join-Path $env:TEMP "python-3.8.10-embed-amd64.zip"
-  if (!(Test-Path $pyzip)) {
-    Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.8.10/python-3.8.10-embed-amd64.zip" -OutFile $pyzip
+#
+# amd64 for 64-bit Windows and win32 for 32-bit Windows, which cannot run
+# the other (outspoken-nvda#14); the installer puts one of them in
+# {app}\python, so the settings window finds python\python.exe either way.
+foreach ($pyArch in "amd64","win32") {
+  $py = Join-Path $stage $(if ($pyArch -eq "amd64") { "python" } else { "python-x86" })
+  if (!(Test-Path (Join-Path $py "python38.dll"))) {
+    if (Test-Path $py) { Remove-Item -Recurse -Force $py }
+    $pyzip = Join-Path $env:TEMP "python-3.8.10-embed-$pyArch.zip"
+    if (!(Test-Path $pyzip)) {
+      Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.8.10/python-3.8.10-embed-$pyArch.zip" -OutFile $pyzip
+    }
+    Expand-Archive $pyzip -DestinationPath $py -Force
   }
-  Expand-Archive $pyzip -DestinationPath $py -Force
-}
-Set-Content -Encoding ASCII (Join-Path $py "python38._pth") @'
+  Set-Content -Encoding ASCII (Join-Path $py "python38._pth") @'
 python38.zip
 .
 ..
@@ -127,4 +144,27 @@ python38.zip
 ..\synthDrivers\_outspoken
 #import site
 '@
+}
+# **Every program an install takes is the machine its Windows can run.**  A
+# launcher or a Python of the wrong width installs fine and then cannot
+# start, which is how #14 shipped: nothing on a 64-bit build machine ever
+# notices.  Read the PE header of each one.  tests/test_sapi_installer_files.py
+# holds installer.iss to this same table.
+function Get-PeMachine([string]$path) {
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+  [BitConverter]::ToUInt16($bytes, $pe + 4)
+}
+$expect = @{
+  "x86\outspoken_settings.exe" = 0x14c; "outspoken_settings.exe" = 0x8664
+  "x86\outspoken_sapi.dll" = 0x14c;     "x64\outspoken_sapi.dll" = 0x8664
+  "osp_host_x86.exe" = 0x14c;           "osp_host.exe" = 0x8664
+  "python-x86\python.exe" = 0x14c;      "python\python.exe" = 0x8664
+}
+foreach ($file in $expect.Keys) {
+  $machine = Get-PeMachine (Join-Path $stage $file)
+  if ($machine -ne $expect[$file]) {
+    throw ("{0} is machine 0x{1:x}, not 0x{2:x}" -f $file, $machine, $expect[$file])
+  }
+}
 Write-Host "outSPOKEN SAPI development build: $stage"

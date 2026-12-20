@@ -44,9 +44,22 @@ Source: "{#StageDir}\register.ps1"; DestDir: "{app}"
 Source: "{#StageDir}\settings.ps1"; DestDir: "{app}"
 Source: "{#StageDir}\settings_common.ps1"; DestDir: "{app}"
 Source: "{#StageDir}\settings.cmd"; DestDir: "{app}"
-Source: "{#StageDir}\outspoken_settings.exe"; DestDir: "{app}"
+; The settings launcher in the width of the Windows it lands on.  It was the
+; 64-bit one for everybody, and 32-bit Windows could not start it
+; (outspoken-nvda#14).  Not the 32-bit one for everybody either: on 64-bit
+; Windows that would start the 32-bit PowerShell, and a registration from
+; there never reaches the 64-bit registry or the 64-bit regsvr32.
+Source: "{#StageDir}\outspoken_settings.exe"; DestDir: "{app}"; Check: Is64BitInstallMode
+Source: "{#StageDir}\x86\outspoken_settings.exe"; DestDir: "{app}"; Check: not Is64BitInstallMode
+; The extractor the settings window's "Extract from image" runs.  build.ps1
+; always staged it and nothing installed it, so the button said the
+; extractor was not part of the installation (outspoken-nvda#7).
+Source: "{#StageDir}\extract_rom.py"; DestDir: "{app}"
 Source: "{#StageDir}\synthDrivers\*"; DestDir: "{app}\synthDrivers"; Flags: recursesubdirs
-Source: "{#StageDir}\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs
+; python.org's embeddable Python, which runs the extractor: the one this
+; Windows can run, in the same folder either way (#14).
+Source: "{#StageDir}\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs; Check: Is64BitInstallMode
+Source: "{#StageDir}\python-x86\*"; DestDir: "{app}\python"; Flags: recursesubdirs; Check: not Is64BitInstallMode
 
 [Dirs]
 ; The machine-wide settings file lives here, and every standard account
