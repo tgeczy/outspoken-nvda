@@ -39,14 +39,28 @@ object ProtectedStorage {
     /** The size of every file under `dir`, in bytes. */
     fun size(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-    /** Move `from/<gen>` to `into/<gen>`, replacing what is there.
+    /** One piece of a move, in the three steps a move is made of.
      *
-     * `progress(bytesDone, bytesTotal)` is called as the copy goes by and
-     * `cancelled()` is polled between files. A failed or cancelled move
-     * leaves both folders as they were. -> the bytes moved. */
-    fun move(from: File, gen: String, into: File,
-             progress: (Long, Long) -> Unit = { _, _ -> },
-             cancelled: () -> Boolean = { false }): Long {
+     * **Staged** is the slow part: the copy, made beside where it will live
+     * and proven against the source, with everything that was there left as
+     * it was.  `commit` puts it in place -- a delete and a rename -- and is
+     * the only step that changes what an engine might have open, so it is
+     * the only one the engine stops its worker for.  `finish` removes the
+     * original.  `discard` throws the copy away instead.
+     *
+     * It used to be one call, and when the engine learned to stop its worker
+     * around a move it stopped it around all of it: speech waited for the
+     * whole copy, which is a megabyte for this app's own data and hundreds
+     * for whatever else somebody copies into the folder (found by review,
+     * before 2.1.0 shipped). */
+    class Step(val bytes: Long, val commit: () -> Unit, val finish: () -> Unit, val discard: () -> Unit)
+
+    /** Copy `from/<gen>` beside `into/<gen>` and prove the copy.  Nothing
+     * that was there is touched.  A failed or cancelled copy leaves no
+     * staging folder behind.  -> the step that puts it in place. */
+    fun stage(from: File, gen: String, into: File,
+              progress: (Long, Long) -> Unit = { _, _ -> },
+              cancelled: () -> Boolean = { false }): Step {
         val source = File(from, gen)
         val staging = File(into, gen + MOVING)
         val live = File(into, gen)
@@ -75,15 +89,77 @@ object ProtectedStorage {
                 }
             }
             verify(source, staging)
-            if (live.exists()) live.deleteRecursively()
-            if (!staging.renameTo(live)) throw IOException("could not move $gen into place")
         } catch (e: Throwable) {
             staging.deleteRecursively()
             throw e
         }
-        // The copy is checked and in place. Only now does the original go.
-        source.deleteRecursively()
-        return total
+        return Step(total,
+            commit = {
+                if (live.exists()) live.deleteRecursively()
+                if (!staging.renameTo(live)) throw IOException("could not move $gen into place")
+            },
+            // The copy is checked and in place. Only now does the original go.
+            finish = { source.deleteRecursively() },
+            discard = { staging.deleteRecursively() })
+    }
+
+    /** Move `from/<gen>` to `into/<gen>`, replacing what is there.
+     *
+     * `progress(bytesDone, bytesTotal)` is called as the copy goes by and
+     * `cancelled()` is polled between files. A failed or cancelled move
+     * leaves both folders as they were. -> the bytes moved. */
+    fun move(from: File, gen: String, into: File,
+             progress: (Long, Long) -> Unit = { _, _ -> },
+             cancelled: () -> Boolean = { false }): Long {
+        val step = stage(from, gen, into, progress, cancelled)
+        try { step.commit() } catch (e: Throwable) { step.discard(); throw e }
+        step.finish()
+        return step.bytes
+    }
+
+    /** Stage `from/<name>` into `into/<name>`, **merging**: a folder that is
+     * not there yet is staged whole; one that is there is descended into,
+     * and each loose file in it is copied beside its namesake.  `voices` is
+     * shared by three engines, and a person who copies one new voice folder
+     * must not lose the others.  -> the steps, in order; nothing is in place
+     * until each is committed.  A failure discards what this call staged. */
+    fun stageMerged(from: File, name: String, into: File,
+                    progress: (Long, Long) -> Unit = { _, _ -> }): List<Step> {
+        val steps = ArrayList<Step>()
+        try {
+            stageMergedInto(from, name, into, progress, steps)
+        } catch (e: Throwable) {
+            for (step in steps) step.discard()
+            throw e
+        }
+        return steps
+    }
+
+    private fun stageMergedInto(from: File, name: String, into: File,
+                                progress: (Long, Long) -> Unit, steps: MutableList<Step>) {
+        val source = File(from, name)
+        val target = File(into, name)
+        if (!target.exists()) { steps.add(stage(from, name, into, progress)); return }
+        for (child in source.listFiles()?.sortedBy { it.name } ?: emptyList()) {
+            if (child.isDirectory) { stageMergedInto(source, child.name, target, progress, steps); continue }
+            val twin = File(target, child.name)
+            val staged = File(target, child.name + MOVING)
+            child.copyTo(staged, overwrite = true)
+            if (staged.length() != child.length()) {
+                staged.delete()
+                throw IOException("${child.name} did not copy whole")
+            }
+            steps.add(Step(child.length(),
+                commit = {
+                    if (twin.exists()) twin.delete()
+                    if (!staged.renameTo(twin)) throw IOException("could not move ${child.name} into place")
+                },
+                finish = { child.delete() },
+                discard = { staged.delete() }))
+        }
+        // The folder itself goes once everything in it has: nothing to commit.
+        steps.add(Step(0L, commit = {},
+            finish = { if (source.listFiles()?.isEmpty() != false) source.delete() }, discard = {}))
     }
 
     /** Every file under `source` exists under `copy` at the same size. */

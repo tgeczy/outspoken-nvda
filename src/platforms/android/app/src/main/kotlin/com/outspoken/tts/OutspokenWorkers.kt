@@ -26,6 +26,8 @@ internal object OutspokenWorkers {
         var api: IOutspokenWorker? = null
         var bound = false
         var retired = false
+        /** Stopped on purpose, by restart(): not a binding that failed. */
+        var stopped = false
 
         override fun onServiceConnected(name: ComponentName, binder: IBinder) = synchronized(lock) {
             if (retired) return@synchronized
@@ -82,7 +84,7 @@ internal object OutspokenWorkers {
     /** Retire the worker and wait for its process to go, so the next get()
      * starts a fresh one -- the way out of a wedged engine. */
     fun restart() {
-        val current = synchronized(lock) { connection?.also { it.retire() } } ?: return
+        val current = synchronized(lock) { connection?.also { it.stopped = true; it.retire() } } ?: return
         check(current.closed.await(10, TimeUnit.SECONDS)) { "Engine worker did not stop" }
         synchronized(lock) { if (connection === current) connection = null }
     }
@@ -138,7 +140,10 @@ internal object OutspokenWorkers {
             check(current.closed.await(10, TimeUnit.SECONDS)) { "Engine worker did not stop" }
             synchronized(lock) { if (connection === current) connection = null }
             // A failed initial binding is an error, not an unbounded respawn loop.
-            check(current.api != null) { "Engine connection failed" }
+            // One stopped on purpose while it was still binding -- a swap began --
+            // is neither: back to the gate, and a new worker after the swap.  It
+            // used to be taken for a failure, and cost the utterance.
+            check(current.api != null || current.stopped) { "Engine connection failed" }
         }
     }
 }

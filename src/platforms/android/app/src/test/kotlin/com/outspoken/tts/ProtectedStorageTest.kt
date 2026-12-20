@@ -52,6 +52,79 @@ class ProtectedStorageTest {
         assertTrue(seen.all { it.second == moved })
     }
 
+    /** The three steps of a move, apart: the slow one changes nothing an
+     * engine might have open, and the one that does is a rename. */
+    @Test fun stagingTouchesNothingAndCommittingPutsItInPlace() {
+        val inbox = temp.newFolder("inbox")
+        val protected = File(temp.newFolder("protected"), "outspoken-data")
+        val stale = File(protected, "lion/old-engine").apply { parentFile.mkdirs(); writeText("old") }
+        val files = fakeGeneration(inbox, "lion")
+        val first = files.keys.first()
+
+        val step = ProtectedStorage.stage(inbox, "lion", protected)
+        assertEquals(files.values.sumOf { it.size.toLong() }, step.bytes)
+        assertTrue("staging replaced the folder that was there", stale.exists())
+        assertFalse(File(protected, "lion/$first").exists())
+        assertTrue(File(inbox, "lion").isDirectory)
+
+        step.commit()
+        assertFalse(stale.exists())
+        assertArrayEquals(files[first], File(protected, "lion/$first").readBytes())
+        assertTrue("the original goes at finish, not at commit", File(inbox, "lion").isDirectory)
+        assertFalse(File(protected, "lion" + ProtectedStorage.MOVING).exists())
+
+        step.finish()
+        assertFalse(File(inbox, "lion").exists())
+    }
+
+    @Test fun aDiscardedStageLeavesBothFoldersAsTheyWere() {
+        val inbox = temp.newFolder("inbox")
+        val protected = File(temp.newFolder("protected"), "outspoken-data")
+        val stale = File(protected, "lion/old-engine").apply { parentFile.mkdirs(); writeText("old") }
+        fakeGeneration(inbox, "lion")
+        ProtectedStorage.stage(inbox, "lion", protected).discard()
+        assertTrue(stale.exists())
+        assertTrue(File(inbox, "lion").isDirectory)
+        assertEquals(listOf("lion"), protected.list()!!.toList())
+    }
+
+    /** Merging into a folder that is there: a new voice folder arrives
+     * whole, a loose file replaces its namesake, the voices already there
+     * stay -- and none of it until the steps are committed. */
+    @Test fun aMergeIsStagedThenCommittedThenFinished() {
+        val inbox = temp.newFolder("inbox")
+        val protected = File(temp.newFolder("protected"), "outspoken-data")
+        File(protected, "voices/Fred").mkdirs(); File(protected, "voices/Fred/ttvd_1.bin").writeBytes(byteArrayOf(7))
+        File(protected, "voices/index.txt").writeText("old")
+        File(inbox, "voices/Bruce").mkdirs(); File(inbox, "voices/Bruce/ttvd_110.bin").writeBytes(byteArrayOf(9, 9))
+        File(inbox, "voices/index.txt").writeText("new index")
+
+        val steps = ProtectedStorage.stageMerged(inbox, "voices", protected)
+        assertEquals(2L + "new index".length, steps.sumOf { it.bytes })
+        assertEquals("old", File(protected, "voices/index.txt").readText())
+        assertFalse(File(protected, "voices/Bruce").exists())
+        assertTrue(File(inbox, "voices/Bruce/ttvd_110.bin").isFile)
+
+        for (step in steps) step.commit()
+        assertEquals("new index", File(protected, "voices/index.txt").readText())
+        assertArrayEquals(byteArrayOf(9, 9), File(protected, "voices/Bruce/ttvd_110.bin").readBytes())
+        assertTrue("a voice not in the inbox stays", File(protected, "voices/Fred/ttvd_1.bin").isFile)
+        assertTrue(File(inbox, "voices").isDirectory)
+        assertFalse(File(protected, "voices").list()!!.any { it.endsWith(ProtectedStorage.MOVING) })
+
+        for (step in steps) step.finish()
+        assertFalse(File(inbox, "voices").exists())
+    }
+
+    /** An empty folder -- a wrapper an earlier move emptied -- has nothing
+     * to put in place, which is how the engine knows not to stop for it. */
+    @Test fun anEmptyFolderStagesNoBytes() {
+        val inbox = temp.newFolder("inbox")
+        val protected = File(temp.newFolder("protected"), "outspoken-data")
+        File(inbox, "outspoken").mkdirs()
+        assertEquals(0L, ProtectedStorage.stageMerged(inbox, "outspoken", protected).sumOf { it.bytes })
+    }
+
     @Test fun whatWasThereBeforeIsReplaced() {
         val inbox = temp.newFolder("inbox")
         val protected = File(temp.newFolder("protected"), "outspoken-data")

@@ -380,27 +380,28 @@ object OutspokenEngine {
         return out
     }
 
-    /** The folders under `from/<name>` that do not yet exist under `into`,
-     * which are what gets moved whole; a folder that does exist is descended
-     * into.  Loose files are copied one by one. */
+    /** Move `from/<name>` into `into`, merging (ProtectedStorage.stageMerged).
+     *
+     * The copy is made with the engine speaking.  Only the last step -- each
+     * piece put in place, a delete and a rename -- is done with the worker
+     * stopped and none able to start (OutspokenWorkers.whileStopped): those
+     * are the files a worker may have open, and replacing them under it is
+     * the fault the zip import had.  The first version of this stopped the
+     * worker for the whole copy.  Nothing to put in place -- a wrapper
+     * folder left empty by an earlier move -- stops nothing.  -> bytes moved. */
     private fun moveMerged(from: File, name: String, into: File,
                            progress: (Long, Long) -> Unit): Long {
-        val source = File(from, name)
-        val target = File(into, name)
-        if (!target.exists()) return ProtectedStorage.move(from, name, into, progress)
-        var moved = 0L
-        for (child in source.listFiles()?.sortedBy { it.name } ?: emptyList()) {
-            if (child.isDirectory) moved += moveMerged(source, child.name, target, progress)
-            else {
-                val twin = File(target, child.name)
-                child.copyTo(twin, overwrite = true)
-                if (twin.length() != child.length()) throw java.io.IOException("${child.name} did not copy whole")
-                moved += child.length()
-                child.delete()
-            }
+        val steps = ProtectedStorage.stageMerged(from, name, into, progress)
+        val bytes = steps.sumOf { it.bytes }
+        try {
+            if (bytes > 0) OutspokenWorkers.whileStopped { for (step in steps) step.commit() }
+            else for (step in steps) step.commit()
+        } catch (e: Throwable) {
+            for (step in steps) step.discard()
+            throw e
         }
-        if (source.listFiles()?.isEmpty() != false) source.delete()
-        return moved
+        for (step in steps) step.finish()
+        return bytes
     }
 
     /** Move everything found outside protected storage into it.
@@ -425,17 +426,7 @@ object OutspokenEngine {
                         continue
                     }
                     try {
-                        // With the worker stopped, and none able to start
-                        // until the folder is in place.  The move replaces
-                        // files under protected storage and removes the copy
-                        // they came from, and either may be what the worker
-                        // has open: it did so without a word, as the zip
-                        // import used to.  The data is a megabyte or two, so
-                        // speech waits a moment; Panthera, whose Alex is 670
-                        // MB, stops its worker for the last step alone.
-                        OutspokenWorkers.whileStopped {
-                            moveMerged(root, name, into) { d, t -> progress?.invoke(name, d, t) }
-                        }
+                        moveMerged(root, name, into) { d, t -> progress?.invoke(name, d, t) }
                         moved.add(name)
                         Log.i("OutspokenEngine", "moved $name (${ZipImport.sizeText(bytes)}) from $root " +
                             "into protected storage")

@@ -526,7 +526,39 @@ def test_a_fault_that_repeats_is_not_logged_once_per_line(monkeypatch):
     worker.join(timeout=2.0)
     out = _shape(_drain(d._audioQueue))
     assert _indexes(out) == list(range(40)), "every line still completes"
-    assert 1 <= len(logged) <= 2, logged
+    assert logged == ["outSPOKEN: speech failed"], logged
+
+
+def test_a_different_fault_is_logged_at_once_and_the_count_stays_with_its_own(monkeypatch):
+    """The limiter is for the same fault repeating.  A different one inside
+    the same few seconds is news, and keeps its traceback; and what was
+    counted of the first is said of the first, then -- not carried along and
+    pinned on whatever fails next.  (Found by the review of the limiter.)"""
+    d = _bare()
+    errors, warnings = [], []
+    monkeypatch.setattr(outspoken.log, "error",
+                        lambda *a, **k: errors.append((a[0], k.get("exc_info"))), raising=False)
+    monkeypatch.setattr(outspoken.log, "warning",
+                        lambda *a, **k: warnings.append(a[0]), raising=False)
+
+    def fail(error):
+        try:
+            raise error
+        except Exception:
+            d._speechFailed()
+    for _ in range(4):
+        fail(RuntimeError("the host refused the text"))
+    fail(ValueError("something else entirely"))
+    assert [text for text, _ in errors] == ["outSPOKEN: speech failed",
+                                            "outSPOKEN: speech failed"], errors
+    assert all(info for _, info in errors), "a failure was logged without its traceback"
+    assert warnings == ["outSPOKEN: the last speech failure (RuntimeError: the host "
+                        "refused the text) happened 3 more times"], warnings
+    # The count went with its fault: the next report carries none of it.
+    fail(ValueError("something else entirely"))
+    d._lastFaultLogged -= 10.0
+    fail(ValueError("something else entirely"))
+    assert errors[-1][0] == "outSPOKEN: speech failed, 1 more times since the last report"
 
 
 def test_a_cancelled_sequence_reports_no_index_it_never_reached():

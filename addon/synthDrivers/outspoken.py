@@ -1077,17 +1077,30 @@ class SynthDriver(SynthDriver):
         **Not once per line.**  A failed sequence completes at once, so a
         say-all moves on at once, and a fault that repeats -- a host that
         refuses every text -- would write a traceback per line as fast as
-        NVDA can send them.  The first is logged whole; the rest are counted
-        and said every few seconds."""
+        NVDA can send them.  The first is logged whole; repeats of *the same
+        fault* are counted and said every few seconds.  A different fault is
+        logged whole at once, whatever the clock says, and what was counted
+        is said then of the fault it was counted for -- not carried forward
+        and pinned on whatever fails an hour later."""
+        import sys
+        kind, error = sys.exc_info()[:2]
+        fault = "%s: %s" % (getattr(kind, "__name__", kind), error)
         now = time.perf_counter()
-        self._failures = getattr(self, "_failures", 0) + 1
-        if now - getattr(self, "_lastFailure", -60.0) < 5.0:
+        last = getattr(self, "_lastFault", None)
+        repeats = getattr(self, "_faultRepeats", 0)
+        if fault == last and now - getattr(self, "_lastFaultLogged", -60.0) < 5.0:
+            self._faultRepeats = repeats + 1
             return
-        self._lastFailure = now
-        count, self._failures = self._failures, 0
-        log.error("outSPOKEN: speech failed" if count == 1 else
-                  "outSPOKEN: speech failed, %d times since the last report"
-                  % count, exc_info=True)
+        if repeats and fault != last:
+            log.warning("outSPOKEN: the last speech failure (%s) happened %d "
+                        "more times" % (last, repeats))
+            repeats = 0
+        self._lastFault = fault
+        self._lastFaultLogged = now
+        self._faultRepeats = 0
+        log.error("outSPOKEN: speech failed" if not repeats else
+                  "outSPOKEN: speech failed, %d more times since the last "
+                  "report" % repeats, exc_info=True)
 
     def _putIndex(self, index):
         """Queue an index for the feeder, and note that NVDA will hear it.
