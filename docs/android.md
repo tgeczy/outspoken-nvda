@@ -125,9 +125,18 @@ adb logcat -s OutspokenTts:* OutspokenEngine:* Outspoken:*
 
 In Git Bash on Windows set `MSYS_NO_PATHCONV=1` first, or every `/data/...`
 argument is rewritten to a Windows path before adb sees it. `--es import
-<path>` on the Settings activity imports a zip the app can read without the
-confirm dialog. A release build cannot be fed this way: it takes the file
-window or the zip picker, like a user's.
+<path>` on the Settings activity imports a zip the app can read: in a debug
+build without the confirm dialog, because typing the command is the consent,
+and in a release build with it, because there any installed app could have
+sent the same intent. Either way it runs on the screen's fresh start only,
+never again when the screen is rebuilt. `autospeak` is a debug build's alone.
+A release build cannot be fed by `run-as`: it takes the file window or the
+zip picker, like a user's.
+
+`src/platforms/android/test/test_import_recreate.py` drives that route on an
+attached phone: it starts a check of a zip with no engine data in it, switches
+dark mode a tenth of a second in so the screen is rebuilt mid-check, and wants
+the same process, no crash, and the outcome reported once.
 
 ## Not carried over yet
 

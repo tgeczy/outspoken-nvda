@@ -39,6 +39,7 @@ class SettingsActivity : Activity() {
     @Volatile private var removing = false
     private var engineHolder: LinearLayout? = null
     private var importDialog: android.app.AlertDialog? = null
+    private var checkingDialog: android.app.AlertDialog? = null
     private var importBar: android.widget.ProgressBar? = null
     private var importMessage: TextView? = null
     private var importAnnounced = -1
@@ -125,10 +126,15 @@ class SettingsActivity : Activity() {
         OutspokenEngine.prefs(this).registerOnSharedPreferenceChangeListener(preferenceListener)
         refresh()
 
+        // What this screen takes from the intent that started it: see TestHooks.
+        val debuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val fresh = TestHooks.fresh(rebuilt = savedInstanceState != null,
+            fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)
+
         // Test hook: `am start ... --ez autospeak true` checks the engine and
         // speaks a sample, so a render can be triggered without navigating to
-        // the button. Harmless in normal use (the extra is never set).
-        if (intent?.getBooleanExtra("autospeak", false) == true) {
+        // the button.  A debug build's, on a fresh start only.
+        if (TestHooks.on(debuggable, fresh) && intent?.getBooleanExtra("autospeak", false) == true) {
             Thread {
                 OutspokenEngine.checkEngine(this)
                 runOnUiThread { refresh(); testSpeak() }
@@ -137,20 +143,31 @@ class SettingsActivity : Activity() {
 
         // An import already running -- this screen was rebuilt underneath it
         // -- shows its progress again. Otherwise, the adb route: `am start
-        // ... --es import /path/to/outspoken.zip` (or a content: URI) imports
-        // without the confirm dialog; typing the command is the consent.
-        importJob?.let { attachImport(it) } ?: intent?.getStringExtra("import")?.let { arg ->
+        // ... --es import /path/to/outspoken.zip` (or a content: URI), on a
+        // fresh start only, so a rebuild never runs it twice.  In a debug
+        // build typing the command is the consent; in a release build, where
+        // any installed app could have sent it, the confirm dialog comes
+        // first.  A check in flight is shown by onResume, the screen in
+        // front's; only the intent's import is held back for it here.
+        importJob?.let { attachImport(it) } ?: importCheck?.let { Unit }
+            ?: intent?.getStringExtra("import")?.takeIf { TestHooks.route(fresh) }?.let { arg ->
             val source = if (arg.startsWith("content:") || arg.startsWith("file:"))
                 ZipImport.source(this, Uri.parse(arg)) else ZipImport.source(File(arg))
-            importZip(source, confirm = false)
+            importZip(source, confirm = TestHooks.confirm(debuggable))
         }
     }
 
-    override fun onResume() { super.onResume(); refresh(); refreshSettings(true); moveDataIn() }
+    override fun onResume() {
+        super.onResume(); refresh(); refreshSettings(true); moveDataIn()
+        importCheck?.let { attachCheck(it) }    // the screen in front shows the check
+    }
+    override fun onPause() { detachCheck(); super.onPause() }
     override fun onDestroy() {
         OutspokenEngine.prefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
         importJob?.listener = null
         importDialog?.dismiss(); importDialog = null
+        // The check goes on without this screen; a rebuilt one attaches (#18).
+        detachCheck()
         super.onDestroy()
     }
 
@@ -167,7 +184,7 @@ class SettingsActivity : Activity() {
     /** Open the system's file picker on a zip. A watch answers the intent
      * with a stub that does nothing but say so; better to say so here. */
     private fun pickZip() {
-        if (importJob != null) { toast("An import is already running."); return }
+        if (importJob != null || importCheck != null) { toast("An import is already running."); return }
         if (removing) { toast("Engine data is being removed; wait for it to finish."); return }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -197,55 +214,107 @@ class SettingsActivity : Activity() {
     /** Read what the zip holds, say what will happen, and -- with `confirm`,
      * once OK is pressed -- do it. */
     private fun importZip(source: ZipImport.Source, confirm: Boolean) {
-        if (importJob != null) { toast("An import is already running."); return }
+        if (importJob != null || importCheck != null) { toast("An import is already running."); return }
         if (removing) { toast("Engine data is being removed; wait for it to finish."); return }
-        importStatus.text = "Checking ${source.name}…"
-        val checking = android.app.AlertDialog.Builder(this)
+        val check = ImportCheck(source, confirm)
+        importCheck = check
+        attachCheck(check)
+        check.start()
+    }
+
+    /** Show a zip being checked on this screen, whichever screen instance
+     * this is; its outcome comes here.  Held outside the screen, as a running
+     * import is (outspoken-nvda#18; ssi263-speech#49 and panthera-speech#38,
+     * the same class): a check from a source that cannot be seeked reads the
+     * whole zip, and the screen turned, dark mode, font size or a keyboard
+     * rebuilt it meanwhile.  The worker then dismissed the destroyed screen's
+     * dialog, whose window was gone -- an IllegalArgumentException on the
+     * main thread, the process down and the TTS service with it -- and the
+     * plan was lost either way, because the guard that followed the dismiss
+     * threw it away. */
+    private fun attachCheck(check: ImportCheck) {
+        if (check.listener === checkListener && checkingDialog?.isShowing == true) return
+        importStatus.text = "Checking ${check.source.name}…"
+        checkingDialog?.dismiss()
+        // Cancel, because the check now outlives the screen: a source that
+        // never ends -- a stalled cloud read -- would otherwise hold every
+        // screen of the app behind this dialog until a force stop.
+        checkingDialog = android.app.AlertDialog.Builder(this)
             .setTitle("Checking zip")
-            .setMessage("Reading what is inside ${source.name}…")
+            .setMessage("Reading what is inside ${check.source.name}…")
+            .setNegativeButton("Cancel") { _, _ -> cancelCheck(check) }
             .setCancelable(false).create().also { it.show() }
-        Thread {
-            val plan = try { ZipImport.inspect(source) }
-                catch (e: Exception) { ZipImport.Plan(emptyList(), "The zip could not be read: ${e.message}") }
-            runOnUiThread {
-                checking.dismiss()
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                val root = OutspokenEngine.dataRoot(this)
-                val refusal = plan.refusal ?: run {
-                    root.mkdirs()
-                    val free = try { StatFs(root.absolutePath).availableBytes } catch (e: Exception) { -1L }
-                    if (free in 0 until plan.bytes + (64L shl 20))
-                        "Not enough room: the engine data unpacks to ${ZipImport.sizeText(plan.bytes)} " +
-                        "and this device has ${ZipImport.sizeText(free)} free."
-                    else null
-                }
-                if (refusal != null) {
-                    importStatus.text = "Not imported."
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Cannot import ${source.name}").setMessage(refusal)
-                        .setPositiveButton("Close", null).show()
-                    return@runOnUiThread
-                }
-                val lines = plan.found.map { f ->
-                    "Will import ${f.label}: ${f.files} files, ${ZipImport.sizeText(f.bytes)}." +
-                    when {
-                        f.unit == ZipImport.VOICES && File(root, f.unit).exists() ->
-                            " A voice folder already here with the same name will be replaced; the others stay."
-                        File(root, f.unit).exists() -> " The ${f.label} folder already here will be replaced."
-                        else -> ""
-                    }
-                }
-                val message = lines.joinToString("\n\n") +
-                    "\n\nInto this app's protected storage, where the voices can speak " +
-                    "before the phone is unlocked."
-                if (!confirm) { startImport(source, plan, root); return@runOnUiThread }
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Import engine data?").setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> startImport(source, plan, root) }
-                    .setNegativeButton("Cancel") { _, _ -> importStatus.text = "Not imported." }
-                    .show()
+        check.listener = checkListener
+        if (check.plan != null) checkDone(check)        // done while no screen was attached
+    }
+
+    /** This screen's own listener, so that it lets go of the check only if
+     * it is still the one holding it: two settings screens can be alive at
+     * once -- Android's TTS settings opens one of its own -- and only the
+     * one in front shows the check and takes its outcome. */
+    private val checkListener: (ImportCheck) -> Unit = { c -> runOnUiThread { checkDone(c) } }
+
+    private fun detachCheck() {
+        // This screen's dialog goes whatever became of the check: in split
+        // screen another instance may have taken it, or it may be done.
+        checkingDialog?.dismiss(); checkingDialog = null
+        val check = importCheck ?: return
+        if (check.listener === checkListener) check.listener = null
+    }
+
+    private fun cancelCheck(check: ImportCheck) {
+        check.cancelled = true
+        check.listener = null
+        if (importCheck === check) importCheck = null
+        checkingDialog?.dismiss(); checkingDialog = null
+        importStatus.text = "Not imported."
+    }
+
+    private fun checkDone(check: ImportCheck) {
+        if (isFinishing || isDestroyed || importCheck !== check) return
+        val plan = check.plan ?: return
+        importCheck = null
+        check.listener = null
+        checkingDialog?.dismiss(); checkingDialog = null
+        val source = check.source
+        val confirm = check.confirm
+        // One line per check, which the device test counts: the outcome
+        // reached a screen, and reached it once.
+        Log.i("OutspokenImport", "plan for ${source.name}: ${plan.found.size} found, refusal ${plan.refusal != null}")
+        val root = OutspokenEngine.dataRoot(this)
+        val refusal = plan.refusal ?: run {
+            root.mkdirs()
+            val free = try { StatFs(root.absolutePath).availableBytes } catch (e: Exception) { -1L }
+            if (free in 0 until plan.bytes + (64L shl 20))
+                "Not enough room: the engine data unpacks to ${ZipImport.sizeText(plan.bytes)} " +
+                "and this device has ${ZipImport.sizeText(free)} free."
+            else null
+        }
+        if (refusal != null) {
+            importStatus.text = "Not imported."
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Cannot import ${source.name}").setMessage(refusal)
+                .setPositiveButton("Close", null).show()
+            return
+        }
+        val lines = plan.found.map { f ->
+            "Will import ${f.label}: ${f.files} files, ${ZipImport.sizeText(f.bytes)}." +
+            when {
+                f.unit == ZipImport.VOICES && File(root, f.unit).exists() ->
+                    " A voice folder already here with the same name will be replaced; the others stay."
+                File(root, f.unit).exists() -> " The ${f.label} folder already here will be replaced."
+                else -> ""
             }
-        }.start()
+        }
+        val message = lines.joinToString("\n\n") +
+            "\n\nInto this app's protected storage, where the voices can speak " +
+            "before the phone is unlocked."
+        if (!confirm) { startImport(source, plan, root); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Import engine data?").setMessage(message)
+            .setPositiveButton("OK") { _, _ -> startImport(source, plan, root) }
+            .setNegativeButton("Cancel") { _, _ -> importStatus.text = "Not imported." }
+            .show()
     }
 
     private fun startImport(source: ZipImport.Source, plan: ZipImport.Plan, root: File) {
@@ -333,6 +402,23 @@ class SettingsActivity : Activity() {
     /** An import in flight, held outside the activity so a screen rebuilt
      * underneath it -- a rotation, a watch going dark and back -- finds it
      * again and shows its progress. One at a time. */
+    /** A zip being checked before an import: one per process, held outside
+     * the screen as [ImportJob] is, so a rebuilt screen finds it (#18). */
+    private class ImportCheck(val source: ZipImport.Source, val confirm: Boolean) {
+        @Volatile var plan: ZipImport.Plan? = null
+        @Volatile var listener: ((ImportCheck) -> Unit)? = null
+        @Volatile var cancelled = false
+        fun start() = Thread({
+            // Throwable, not Exception: an OutOfMemoryError here -- a zip
+            // whose directory claims to be enormous -- went uncaught and took
+            // the process down, the TTS service with it.  The import thread
+            // already catches everything; so does this.
+            plan = try { ZipImport.inspect(source) }
+                catch (e: Throwable) { ZipImport.Plan(emptyList(), "The zip could not be read: ${e.message ?: e.javaClass.simpleName}") }
+            if (!cancelled) listener?.invoke(this)
+        }, "outspoken-zip-check").start()
+    }
+
     private class ImportJob(val source: ZipImport.Source, val plan: ZipImport.Plan, val root: File) {
         @Volatile var done = 0L
         @Volatile var total = -1L
@@ -1281,5 +1367,7 @@ class SettingsActivity : Activity() {
         /** The import in flight, if any: one per process, whichever screen
          * instance is showing it. */
         @Volatile private var importJob: ImportJob? = null
+        /** The zip being checked before an import, if any: the same. */
+        @Volatile private var importCheck: ImportCheck? = null
     }
 }
