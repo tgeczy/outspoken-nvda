@@ -108,3 +108,41 @@ def test_the_full_report_is_only_ever_at_info_when_not_ready(plugin):
             offenders.append(call)
         at += 1
     assert not offenders, offenders
+
+
+def test_the_missing_engine_dialog_is_scheduled_from_the_timer_thread(
+        plugin, monkeypatch, tmp_path):
+    """outspoken-nvda#8 (panthera-speech#33, the same line).  `_check` runs
+    on a `threading.Timer` and called `wx.CallLater` from it.  wx refuses to
+    start a timer anywhere but the main thread, the exception was logged as
+    "ROM check failed", and the dialog that tells a new user where the engine
+    goes had never been shown by any release.  Run as NVDA runs it, on a
+    thread, against a wx that refuses what the real one refuses."""
+    import threading
+    main = threading.current_thread()
+    after, later = [], []
+
+    def CallAfter(fn, *a, **k):
+        after.append((fn, a, k))
+
+    def CallLater(ms, fn, *a, **k):
+        assert threading.current_thread() is main, \
+            "wx.CallLater was called off the main thread"
+        later.append((ms, fn))
+    rec = _RecordingLog()
+    monkeypatch.setattr(plugin, "log", rec)
+    monkeypatch.setattr(plugin.wx, "CallAfter", CallAfter, raising=False)
+    monkeypatch.setattr(plugin.wx, "CallLater", CallLater, raising=False)
+    monkeypatch.setattr(plugin.rom, "explain", lambda: (False, ["nothing here"]))
+    monkeypatch.setattr(plugin.rom, "config_dir", lambda: str(tmp_path / "outspoken"))
+    registered = []
+    monkeypatch.setattr(plugin, "_register_missing", registered.append)
+    self = plugin.GlobalPlugin.__new__(plugin.GlobalPlugin)
+    thread = threading.Thread(target=self._check)
+    thread.start()
+    thread.join(10)
+    for fn, a, k in after:              # the main loop gets round to them
+        fn(*a, **k)
+    assert not [m for level, m in rec.calls if level == "error"], rec.calls
+    assert len(registered) == 1
+    assert later == [(plugin._RENDEZVOUS_MS, self._askCombined)]

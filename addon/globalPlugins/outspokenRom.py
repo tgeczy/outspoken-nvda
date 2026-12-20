@@ -391,7 +391,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             #: `_leads_the_dialog` after the rendezvous.  This add-on rates
             #: itself below Panthera on purpose: its dialog can only open a
             #: folder, and Panthera's installs the engine for you.
-            wx.CallLater(_RENDEZVOUS_MS, self._askCombined)
+            #:
+            #: **Through `wx.CallAfter`** (outspoken-nvda#8).  This runs on a
+            #: `threading.Timer` thread, and wx refuses to start a timer
+            #: anywhere but the main thread: the bare `CallLater` raised, the
+            #: `except` below logged "ROM check failed", and this dialog had
+            #: never once been shown by any release.  `CallAfter` is the one
+            #: wx call that is safe from another thread, and it runs
+            #: `CallLater` where a timer may be started -- as NVDA's own
+            #: `core.callLater` does.
+            wx.CallAfter(wx.CallLater, _RENDEZVOUS_MS, self._askCombined)
         except Exception:
             log.error("outSPOKEN: ROM check failed", exc_info=True)
 
