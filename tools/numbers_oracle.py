@@ -168,9 +168,14 @@ def corpus():
         "a b c 1 2 3 d e f 10 20 30",
     ]
 
-    # A five-thousand-digit run: "large number" as words, all of them as
-    # digits, and never a crash.
+    # A five-thousand-digit run: every digit of it either way, "large
+    # number" as an ordinal, and never a crash.
     out += ["9" * 5000, "9" * 5000 + "th", "1" * 5000 + ".5"]
+    # A tracking number, and the same past the scale names with a sign, a
+    # fraction, grouping and leading zeros.
+    out += ["track 9400111899223197428490", "-" + "1" * 19, "1" * 19 + ".50",
+            "1,234,567,890,123,456,789.5", "-1,234,567,890,123,456,789",
+            "0" * 5 + "9" * 19 + ".25", "9" * 19 + "th", "1Z9999999999999999999"]
 
     # A Unicode letter the encoding cannot carry: both sides see `?`.
     out += ["ж 5", "5ж", "あ5"]

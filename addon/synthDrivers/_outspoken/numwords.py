@@ -26,9 +26,11 @@ times a day and needs to know what a given string will sound like, so there is
 no year heuristic and no attempt to guess that `1984` is a date rather than a
 count.  `read_year` exists for a caller that knows better.
 
-The scale names end at quadrillion.  From 10^18 up the whole part is said as
-"large number": nobody can verify "three quintillion" by ear, and admitting
-the size says more than a stack of scale words does.
+The scale names end at quadrillion.  From 10^18 up the whole part is said
+digit by digit: nobody can verify "three quintillion" by ear, and a number
+that long is an identifier -- a tracking number -- far more often than an
+amount.  (It was "large number" through 2.0.3, which hid every digit; an
+ordinal that long still is, and so is `cardinal()` asked for one outright.)
 
     py -3 addon/synthDrivers/_outspoken/numwords.py "you owe 1,234.50"
 """
@@ -43,10 +45,11 @@ TENS = ("_ _ twenty thirty forty fifty sixty seventy eighty ninety").split()
 SCALES = [(10 ** 15, "quadrillion"), (10 ** 12, "trillion"),
           (10 ** 9, "billion"), (10 ** 6, "million"), (1000, "thousand")]
 
-#: Where the scale names stop.  From here up the whole part is said as
-#: `LARGE`: a listener cannot check a stack of scale words by ear, and
-#: Python itself refuses `int()` on digit runs past 4300 characters, so the
-#: decision has to be taken from the string before `int` ever runs.
+#: Where the scale names stop.  From here up a number in text is said digit
+#: by digit, and an ordinal (or `cardinal()` asked outright) as `LARGE`: a
+#: listener cannot check a stack of scale words by ear, and Python itself
+#: refuses `int()` on digit runs past 4300 characters, so the decision has
+#: to be taken from the string before `int` ever runs.
 LIMIT = 10 ** 18
 LARGE = "large number"
 
@@ -257,7 +260,7 @@ def normalise(text, spell_out=False, lang="en"):
         # 19 significant digits is LIMIT exactly.  Decided on the string,
         # never after `int()`: Python refuses the conversion itself past
         # 4300 digits, and a screen reader crashing on a long digit run is
-        # a far worse answer than "large number".
+        # a far worse answer than its digits.
         return len(s.lstrip("0")) > 18
 
     def sub(mo):
@@ -279,7 +282,11 @@ def normalise(text, spell_out=False, lang="en"):
         if spell_out:
             out = digits(whole or "0", lang)
         elif big(whole):
-            out = large
+            # Past the scale names: an identifier, not an amount -- a USPS
+            # tracking number is 20 to 22 digits -- so digit by digit, every
+            # one of them, where "large number" hid them all.  Tomi's rule
+            # from ssi263-speech, 2026-11-24; osp_numbers.c does the same.
+            out = digits(whole, lang)
         elif len(whole) > 1 and whole[0] == "0":
             # **A number written with leading zeros is a code, not an
             # amount** -- a one-time code, a ZIP code, "007", the minutes of

@@ -137,6 +137,49 @@ def test_a_number_may_end_a_sentence(text, want):
     assert numwords.normalise(text) == want
 
 
+#: Past the scale names -- more than 18 significant digits -- a number is an
+#: identifier far more often than an amount: a USPS tracking number is 20 to
+#: 22 digits.  It was "large number", which hides every digit of it.  Tomi,
+#: on the same rule in ssi263-speech (2026-11-24): "if there's an argument
+#: for number processing past 20, tracking numbers would be it".  Digit by
+#: digit, as a number written with leading zeros already is.
+def _spelled(digits, lang="en"):
+    names = numwords.ONES_ES if lang == "es" else numwords.ONES
+    return " ".join(names[int(d)] for d in digits)
+
+
+TRACKING = "9400111899223197428490"             # 22 digits, a USPS number
+LONG = [
+    ("track " + TRACKING, "track " + _spelled(TRACKING)),
+    ("1" + "0" * 18, _spelled("1" + "0" * 18)),             # 19: the first
+    ("-" + "1" * 19, "minus " + _spelled("1" * 19)),
+    ("1" * 19 + ".50", _spelled("1" * 19) + " point five zero"),
+    ("1,234,567,890,123,456,789", _spelled("1234567890123456789")),
+    ("00000" + "9" * 19, _spelled("00000" + "9" * 19)),
+]
+#: ...and where nothing changes: 18 digits is still an amount in words, and
+#: an ordinal that long is still "large number", never spelled with a "th".
+NOT_LONG = [
+    ("9" * 18, numwords.cardinal(10 ** 18 - 1)),
+    ("the " + "9" * 19 + "th", "the large number"),
+    ("100", "one hundred"),
+]
+LONG_ES = [
+    ("gu\xeda " + TRACKING, "gu\xeda " + _spelled(TRACKING, "es")),
+    ("el " + "9" * 19 + "th", "el n\xfamero grande"),
+]
+
+
+@pytest.mark.parametrize("text,want", LONG + NOT_LONG)
+def test_a_number_past_the_scale_names_is_said_digit_by_digit(text, want):
+    assert numwords.normalise(text) == want
+
+
+@pytest.mark.parametrize("text,want", LONG_ES)
+def test_a_number_past_the_scale_names_es(text, want):
+    assert numwords.normalise(text, lang="es") == want
+
+
 @pytest.mark.parametrize("text,want", LEADING_ZEROS + NOT_LEADING_ZEROS)
 def test_leading_zeros_are_said(text, want):
     assert numwords.normalise(text) == want
@@ -198,7 +241,8 @@ def test_a_five_thousand_digit_run_does_not_raise():
     read -- a log, a dump -- was a crashed utterance, not a number.
     """
     run = "9" * 5000
-    assert numwords.normalise(run) == "large number"
+    # Digit by digit since the tracking-number rule; "large number" before.
+    assert numwords.normalise(run).split().count("nine") == 5000
     assert numwords.normalise(run + "th") == "large number"
     # Spelling out is exempt on purpose: digit by digit never needed `int()`
     # and a user who asked for digits should get all of them.

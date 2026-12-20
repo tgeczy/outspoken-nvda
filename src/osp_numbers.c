@@ -55,9 +55,10 @@ NUM_SCALES_EN[5] = {
     { 1000000000ULL, "billion" },           { 1000000ULL, "million" },
     { 1000ULL, "thousand" }
 };
-/* Where the scale names stop: from 10^18 up the whole part is "large number".
- * Decided on the digit string, never after conversion -- a screen reader
- * crashing on a long digit run is a far worse answer. */
+/* Where the scale names stop: from 10^18 up a number is said digit by
+ * digit, and an ordinal as "large number".  Decided on the digit string,
+ * never after conversion -- a screen reader crashing on a long digit run is
+ * a far worse answer. */
 #define NUM_LIMIT         1000000000000000000ULL   /* 10^18 */
 #define NUM_LIMIT_DIGITS  18                       /* significant digits */
 #define NUM_MINUS_EN  "minus"
@@ -470,9 +471,12 @@ static void num_substitute(NumBuf *b, const unsigned char *t, const NumMatch *m,
     if (spell_out) {
         /* A user who asked for digits gets all of them, however many. */
         num_spell(b, t + m->whole_s, wn, es);
-    } else if (num_too_big(t + m->whole_s, wn)) {
-        nb_puts(b, large);
-    } else if (num_is_code(t + m->whole_s, wn)) {
+    } else if (num_too_big(t + m->whole_s, wn)
+               || num_is_code(t + m->whole_s, wn)) {
+        /* Past the scale names, or written with leading zeros: an
+         * identifier, not an amount.  A USPS tracking number is 20 to 22
+         * digits, and "large number" hid every one of them (Tomi's rule
+         * from ssi263-speech, 2026-11-24; numwords.py does the same). */
         num_spell(b, t + m->whole_s, wn, es);
     } else if (es) {
         num_cardinal_es(b, num_value(t + m->whole_s, wn));

@@ -53,8 +53,10 @@ def _literal_cases():
     import test_numwords
     return ([(t, w, "en") for t, w in test_numwords.LEADING_ZEROS
              + test_numwords.NOT_LEADING_ZEROS + test_numwords.SENTENCE_END
-             + test_numwords.STILL_WHOLE]
-            + [(t, w, "es") for t, w in test_numwords.LEADING_ZEROS_ES])
+             + test_numwords.STILL_WHOLE + test_numwords.LONG
+             + test_numwords.NOT_LONG]
+            + [(t, w, "es") for t, w in test_numwords.LEADING_ZEROS_ES
+               + test_numwords.LONG_ES])
 
 
 @pytest.mark.parametrize("text,want,lang", _literal_cases())
